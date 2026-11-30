@@ -22,6 +22,7 @@ if (!isset($orders[$sort])) {
 $listUrl = 'admin-students.php?' . http_build_query(['class' => $filterClass, 'sort' => $sort]);
 $studentId = max(0, (int) ($_GET['student'] ?? 0));
 $authorized = false;
+$studentPhoneColumn = false;
 try {
     $account = teacher();
     if (!$account) {
@@ -32,6 +33,17 @@ try {
         throw new DomainException('Керування учнями доступне суперадміністратору.');
     }
     $authorized = true;
+    $studentPhoneColumn = (bool) query("SHOW COLUMNS FROM students LIKE 'phone'")->fetch();
+    if (!$studentPhoneColumn) {
+        try {
+            query('ALTER TABLE students ADD COLUMN phone VARCHAR(80) NULL');
+            $studentPhoneColumn = true;
+        } catch (PDOException $migrationError) {
+            // Keep the student list available when the database account cannot alter tables.
+            error_log((string) $migrationError);
+            $studentPhoneColumn = (bool) query("SHOW COLUMNS FROM students LIKE 'phone'")->fetch();
+        }
+    }
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!isset($_SESSION['csrf']) || !is_string($_POST['csrf'] ?? null)
             || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
@@ -53,6 +65,7 @@ try {
 if ($authorized) {
     try {
         $classes = query('SELECT id, grade, section FROM classes ORDER BY grade, section')->fetchAll();
+        $phoneSelect = $studentPhoneColumn ? 'COALESCE(s.phone, r.phone)' : 'r.phone';
         $where = '';
         $params = [];
         if ($section === 'students' && $filterClass === -1) {
@@ -61,7 +74,7 @@ if ($authorized) {
             $where = 'WHERE s.class_id = ?';
             $params[] = $filterClass;
         }
-        $students = query("SELECT s.id, s.login, s.full_name, s.class_id, c.grade, c.section, COALESCE(s.phone, r.phone) AS phone,
+        $students = query("SELECT s.id, s.login, s.full_name, s.class_id, c.grade, c.section, {$phoneSelect} AS phone,
             s.birth_year,
             (SELECT a.grade FROM attempts a WHERE a.student_id = s.id AND a.grade IS NOT NULL
                 ORDER BY a.submitted_at DESC, a.id DESC LIMIT 1) AS latest_grade,
@@ -71,7 +84,7 @@ if ($authorized) {
             LEFT JOIN telegram_registrations r ON r.student_id = s.id AND r.stage = 'done'
             $where ORDER BY {$orders[$sort]}", $params)->fetchAll();
         if ($section === 'students' && $studentId) {
-            $selectedStudent = query("SELECT s.id, s.login, s.full_name, s.class_id, COALESCE(s.phone, r.phone) AS phone,
+            $selectedStudent = query("SELECT s.id, s.login, s.full_name, s.class_id, {$phoneSelect} AS phone,
                 s.birth_year,
                 (SELECT COUNT(*) FROM attempts a WHERE a.student_id = s.id) AS attempts
                 FROM students s LEFT JOIN telegram_registrations r ON r.student_id = s.id AND r.stage = 'done' WHERE s.id = ?",
@@ -105,6 +118,9 @@ function manageStudent(): string
         }
         switch ($action) {
             case 'profile':
+                if (!(bool) query("SHOW COLUMNS FROM students LIKE 'phone'")->fetch()) {
+                    throw new DomainException('Для збереження даних виконайте міграцію database/student_phone.sql у базі сайту.');
+                }
                 $fullName = textField('full_name', 150);
                 $login = textField('login', 80);
                 $phone = $_POST['phone'] ?? '';
