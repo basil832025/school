@@ -121,7 +121,11 @@ function manageStudent(): string
                 if (!(bool) query("SHOW COLUMNS FROM students LIKE 'phone'")->fetch()) {
                     throw new DomainException('Для збереження даних виконайте міграцію database/student_phone.sql у базі сайту.');
                 }
-                $fullName = textField('full_name', 150);
+                $fullName = preg_replace('/\s+/u', ' ', textField('full_name', 150));
+                [$surname, $firstName] = array_pad(explode(' ', $fullName, 2), 2, '');
+                if (mb_strlen($surname) > 75 || mb_strlen($firstName) > 75) {
+                    throw new DomainException('Прізвище та ім’я з по батькові мають містити до 75 символів кожне.');
+                }
                 $login = textField('login', 80);
                 $phone = $_POST['phone'] ?? '';
                 $year = $_POST['birth_year'] ?? '';
@@ -141,8 +145,8 @@ function manageStudent(): string
                 }
                 query('UPDATE students SET full_name = ?, login = ?, phone = ?, birth_year = ?, class_id = ? WHERE id = ?',
                     [$fullName, $login, $phone, $birthYear, $classId, $source]);
-                query('UPDATE telegram_registrations SET phone = ?, birth_year = ?, class_id = ? WHERE student_id = ?',
-                    [$phone ?: null, $birthYear, $classId, $source]);
+                query('UPDATE telegram_registrations SET phone = ?, birth_year = ?, class_id = ?, surname = ?, first_name = ? WHERE student_id = ?',
+                    [$phone ?: null, $birthYear, $classId, $surname, $firstName, $source]);
                 $notice = 'Дані учня збережено.';
                 break;
             case 'class':

@@ -21,7 +21,7 @@ $retakeGranted = false;
 $score = $_POST['points'] ?? [];
 $gradableStatuses = ['pending_review', 'graded', 'stopped'];
 $sortColumns = [
-    'student' => ['Учень', ['a.student_name'], 'asc'],
+    'student' => ['Учень', ['COALESCE(current_student.full_name, a.student_name)'], 'asc'],
     'class' => ['Клас', ['c.grade', 'c.section'], 'asc'],
     'start' => ['Початок', ['a.started_at'], 'desc'],
     'end' => ['Кінець', ['a.submitted_at'], 'desc', 'a.submitted_at'],
@@ -58,9 +58,10 @@ try {
     }
     $_SESSION['results_class_filter'][$testId] = $classFilter;
     if ($attemptId) {
-        $attempt = query('SELECT a.*, c.grade AS class_grade, c.section,
+        $attempt = query('SELECT a.*, COALESCE(current_student.full_name, a.student_name) AS student_name, c.grade AS class_grade, c.section,
             TIMESTAMPDIFF(SECOND, a.started_at, a.submitted_at) AS duration
-            FROM attempts a JOIN classes c ON c.id = a.class_id WHERE a.id = ? AND a.test_id = ?',
+            FROM attempts a JOIN classes c ON c.id = a.class_id
+            LEFT JOIN students current_student ON current_student.id = a.student_id WHERE a.id = ? AND a.test_id = ?',
             [$attemptId, $testId])->fetch();
         if (!$attempt) {
             http_response_code(404);
@@ -152,7 +153,7 @@ try {
             }
             $order .= ', a.id DESC';
         }
-        $attempts = query("SELECT a.*, c.grade AS class_grade, c.section,
+        $attempts = query("SELECT a.*, COALESCE(current_student.full_name, a.student_name) AS student_name, c.grade AS class_grade, c.section,
             TIMESTAMPDIFF(SECOND, a.started_at, COALESCE(a.submitted_at, NOW())) AS duration,
             (SELECT COUNT(*) FROM questions WHERE test_id = a.test_id) AS total_questions,
             COALESCE(progress.answered, 0) AS answered,
@@ -164,6 +165,7 @@ try {
                 ORDER BY (recent.status = 'started') DESC, recent.id DESC LIMIT 1) AS latest,
             EXISTS(SELECT 1 FROM retake_permissions p WHERE p.student_id = a.student_id AND p.test_id = a.test_id) AS retake_allowed
             FROM attempts a JOIN classes c ON c.id = a.class_id
+            LEFT JOIN students current_student ON current_student.id = a.student_id
             LEFT JOIN (
                 SELECT aa.attempt_id, COUNT(*) AS answered,
                     SUM(q.type <> 'written' AND aa.awarded_points > 0) AS correct,

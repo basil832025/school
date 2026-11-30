@@ -38,6 +38,7 @@ try {
     if ($attemptId && $student) {
         $attempt = query("SELECT student_name FROM attempts WHERE id = ? AND test_id = ? AND class_id = ?
             AND student_id = ? AND status = 'started'", [$attemptId, $testId, $classId, $student['id']])->fetch();
+        if ($attempt) { $attempt['student_name'] = $student['full_name']; }
     }
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
