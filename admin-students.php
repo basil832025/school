@@ -11,7 +11,6 @@ $notice = $_SESSION['students_notice'] ?? '';
 unset($_SESSION['students_notice']);
 $students = $classes = [];
 $selectedStudent = null;
-$studentResults = [];
 $section = ($_GET['section'] ?? '') === 'merge' ? 'merge' : 'students';
 $filterClass = max(-1, (int) ($_GET['class'] ?? 0));
 $sort = is_string($_GET['sort'] ?? null) ? $_GET['sort'] : 'name';
@@ -40,7 +39,8 @@ try {
             throw new DomainException('Оновіть сторінку та повторіть дію.');
         }
         $_SESSION['students_notice'] = manageStudent();
-        redirect($section === 'merge' ? 'admin-students.php?section=merge' : $listUrl);
+        redirect($section === 'merge' ? 'admin-students.php?section=merge' : $listUrl
+            . (($_POST['action'] ?? '') === 'delete' ? '' : '&student=' . (int) ($_POST['student_id'] ?? 0) . '#student-settings'));
     }
 } catch (DomainException $exception) {
     $error = $exception->getMessage();
@@ -61,7 +61,7 @@ if ($authorized) {
             $where = 'WHERE s.class_id = ?';
             $params[] = $filterClass;
         }
-        $students = query("SELECT s.id, s.login, s.full_name, s.class_id, c.grade, c.section, r.phone,
+        $students = query("SELECT s.id, s.login, s.full_name, s.class_id, c.grade, c.section, COALESCE(s.phone, r.phone) AS phone,
             s.birth_year,
             (SELECT a.grade FROM attempts a WHERE a.student_id = s.id AND a.grade IS NOT NULL
                 ORDER BY a.submitted_at DESC, a.id DESC LIMIT 1) AS latest_grade,
@@ -71,18 +71,12 @@ if ($authorized) {
             LEFT JOIN telegram_registrations r ON r.student_id = s.id AND r.stage = 'done'
             $where ORDER BY {$orders[$sort]}", $params)->fetchAll();
         if ($section === 'students' && $studentId) {
-            $selectedStudent = query("SELECT s.id, s.login, s.full_name, s.class_id, r.phone,
+            $selectedStudent = query("SELECT s.id, s.login, s.full_name, s.class_id, COALESCE(s.phone, r.phone) AS phone,
                 s.birth_year,
                 (SELECT COUNT(*) FROM attempts a WHERE a.student_id = s.id) AS attempts
                 FROM students s LEFT JOIN telegram_registrations r ON r.student_id = s.id AND r.stage = 'done' WHERE s.id = ?",
                 [$studentId])->fetch() ?: null;
-            if ($selectedStudent) {
-                $studentResults = query("SELECT t.title, c.grade AS class_grade, c.section, a.status,
-                    a.submitted_at, a.earned_points, a.max_points, a.grade
-                    FROM attempts a JOIN tests t ON t.id = a.test_id JOIN classes c ON c.id = a.class_id
-                    WHERE a.student_id = ? AND a.submitted_at IS NOT NULL
-                    ORDER BY a.submitted_at DESC, a.id DESC", [$studentId])->fetchAll();
-            }
+
         }
     } catch (PDOException $exception) {
         error_log((string) $exception);
@@ -110,6 +104,31 @@ function manageStudent(): string
             throw new DomainException('Обліковий запис учня не знайдено.');
         }
         switch ($action) {
+            case 'profile':
+                $fullName = textField('full_name', 150);
+                $login = textField('login', 80);
+                $phone = $_POST['phone'] ?? '';
+                $year = $_POST['birth_year'] ?? '';
+                $classValue = $_POST['class_id'] ?? '';
+                if (!is_string($phone) || mb_strlen(trim($phone)) > 80) {
+                    throw new DomainException('Телефон має містити до 80 символів.');
+                }
+                $phone = trim($phone);
+                $birthYear = $year === '' ? null : filter_var($year, FILTER_VALIDATE_INT,
+                    ['options' => ['min_range' => 1900, 'max_range' => (int) date('Y')]]);
+                if ($birthYear === false) {
+                    throw new DomainException('Вкажіть коректний рік народження.');
+                }
+                $classId = $classValue === '' ? null : filter_var($classValue, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                if ($classValue !== '' && (!$classId || !query('SELECT id FROM classes WHERE id = ?', [$classId])->fetchColumn())) {
+                    throw new DomainException('Оберіть клас зі списку.');
+                }
+                query('UPDATE students SET full_name = ?, login = ?, phone = ?, birth_year = ?, class_id = ? WHERE id = ?',
+                    [$fullName, $login, $phone, $birthYear, $classId, $source]);
+                query('UPDATE telegram_registrations SET phone = ?, birth_year = ?, class_id = ? WHERE student_id = ?',
+                    [$phone ?: null, $birthYear, $classId, $source]);
+                $notice = 'Дані учня збережено.';
+                break;
             case 'class':
                 $classId = filter_var($_POST['class_id'] ?? '', FILTER_VALIDATE_INT);
                 $class = $classId ? query('SELECT id, grade, section FROM classes WHERE id = ?', [$classId])->fetch() : null;
@@ -178,6 +197,42 @@ pageStart('Керування учнями', 'Суперадміністрато
 <?php if ($notice): ?><p class="alert success" role="status"><?= e($notice) ?></p><?php endif ?>
 <?php if ($authorized): ?>
 <?php if ($section === 'students'): ?>
+<?php if ($selectedStudent): $student = $selectedStudent; ?>
+<section class="panel question-editor" id="student-settings">
+    <div class="toolbar"><h2>Редагування: <?= e($student['full_name']) ?></h2><a href="<?= e($listUrl) ?>">Закрити</a></div>
+    <p>Телефон <strong><?= e($student['phone'] ?? studentPhoneLogin($student['login']) ?? '—') ?></strong> · Рік народження <strong><?= e($student['birth_year'] ?? '—') ?></strong></p>
+    <div class="workspace">
+        <form method="post" class="stack">
+            <?= csrf() ?><input type="hidden" name="student_id" value="<?= e($student['id']) ?>">
+            <label>Прізвище, ім’я та по батькові<input name="full_name" required maxlength="150" value="<?= e($student['full_name']) ?>"></label>
+            <div class="form-grid">
+                <label>Логін<input name="login" required maxlength="80" value="<?= e($student['login']) ?>" autocomplete="off"></label>
+                <label>Телефон<input name="phone" maxlength="80" value="<?= e($student['phone'] ?? studentPhoneLogin($student['login']) ?? '') ?>"></label>
+                <label>Рік народження<input name="birth_year" type="number" min="1900" max="<?= date('Y') ?>" value="<?= e($student['birth_year'] ?? '') ?>"></label>
+                <label>Клас<select name="class_id">
+                    <option value="">Без класу</option>
+                    <?php foreach ($classes as $class): ?><option value="<?= e($class['id']) ?>" <?= (int) $student['class_id'] === (int) $class['id'] ? 'selected' : '' ?>><?= e(className($class)) ?></option><?php endforeach ?>
+                </select></label>
+            </div>
+            <button name="action" value="profile">Зберегти дані учня</button>
+        </form>
+        <form method="post" class="stack">
+            <?= csrf() ?><input type="hidden" name="student_id" value="<?= e($student['id']) ?>">
+            <label>Новий пароль<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+            <label>Повторіть пароль<input name="confirm_password" type="password" autocomplete="new-password" minlength="8" required></label>
+            <button name="action" value="password">Змінити пароль</button>
+        </form>
+    </div>
+    <?php if (!(int) $student['attempts']): ?>
+    <hr>
+    <form method="post" class="stack">
+        <?= csrf() ?><input type="hidden" name="student_id" value="<?= e($student['id']) ?>">
+        <label><input type="checkbox" name="confirm" value="1" required> Підтверджую видалення акаунта <?= e($student['login']) ?></label>
+        <button class="secondary" name="action" value="delete">Видалити акаунт без спроб</button>
+    </form>
+    <?php endif ?>
+</section>
+<?php endif ?>
 <section class="panel question-editor">
 <h2>Учні <span class="badge"><?= count($students) ?></span></h2>
 <form method="get" class="teacher-test-filters" action="admin-students.php">
@@ -207,63 +262,6 @@ pageStart('Керування учнями', 'Суперадміністрато
 </div>
 <?php endif ?>
 </section>
-<?php if ($selectedStudent): $student = $selectedStudent; ?>
-<section class="panel question-editor" id="student-settings">
-    <h2><?= e($student['full_name']) ?></h2>
-    <p>Телефон <strong><?= e($student['phone'] ?? studentPhoneLogin($student['login']) ?? '—') ?></strong> · Рік народження <strong><?= e($student['birth_year'] ?? '—') ?></strong></p>
-    <?php if ($studentResults): ?>
-    <h3>Результати тестів</h3>
-    <div class="results-scroll" tabindex="0" aria-label="Результати тестів учня">
-    <table class="results-table" data-sortable="admin-history">
-        <thead><tr><th scope="col">Тест</th><th scope="col">Клас</th><th scope="col">Дата</th><th scope="col">Бали</th><th scope="col">Оцінка / 12</th><th scope="col">Стан</th></tr></thead>
-        <tbody>
-        <?php foreach ($studentResults as $result): ?>
-        <tr><th scope="row"><?= e($result['title']) ?></th>
-        <td><?= e(className(['grade' => $result['class_grade'], 'section' => $result['section']])) ?></td>
-        <td><?= e($result['submitted_at']) ?></td>
-        <td><?= e(testPoints($result)) ?></td>
-        <td><strong><?= e($result['grade'] ?? '—') ?></strong></td>
-        <td><?= match ($result['status']) {
-            'stopped' => 'Зупинено',
-            'pending_review' => 'Очікує перевірки',
-            default => 'Оцінено',
-        } ?></td></tr>
-        <?php endforeach ?>
-        </tbody>
-    </table>
-    </div>
-    <?php endif ?>
-    <form method="post" class="teacher-test-filters">
-        <?= csrf() ?><input type="hidden" name="student_id" value="<?= e($student['id']) ?>">
-        <label>Клас<select name="class_id" required>
-        <option value="">Оберіть клас</option>
-        <?php foreach ($classes as $class): ?><option value="<?= e($class['id']) ?>" <?= (int) $student['class_id'] === (int) $class['id'] ? 'selected' : '' ?>><?= e(className($class)) ?></option><?php endforeach ?>
-        </select></label>
-        <button name="action" value="class">Зберегти клас</button>
-    </form>
-    <div class="workspace">
-        <form method="post" class="stack">
-            <?= csrf() ?><input type="hidden" name="student_id" value="<?= e($student['id']) ?>">
-            <label>Логін<input name="login" required minlength="3" maxlength="80" value="<?= e($student['login']) ?>"></label>
-            <button name="action" value="login">Зберегти логін</button>
-        </form>
-        <form method="post" class="stack">
-            <?= csrf() ?><input type="hidden" name="student_id" value="<?= e($student['id']) ?>">
-            <label>Новий пароль<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
-            <label>Повторіть пароль<input name="confirm_password" type="password" autocomplete="new-password" minlength="8" required></label>
-            <button name="action" value="password">Змінити пароль</button>
-        </form>
-    </div>
-    <?php if (!(int) $student['attempts']): ?>
-    <hr>
-    <form method="post" class="stack">
-        <?= csrf() ?><input type="hidden" name="student_id" value="<?= e($student['id']) ?>">
-        <label><input type="checkbox" name="confirm" value="1" required> Підтверджую видалення акаунта <?= e($student['login']) ?></label>
-        <button class="secondary" name="action" value="delete">Видалити акаунт без спроб</button>
-    </form>
-    <?php endif ?>
-</section>
-<?php endif ?>
 <?php else: ?>
 <section class="panel question-editor">
 <h2>Об’єднати дублікати</h2>

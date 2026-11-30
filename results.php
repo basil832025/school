@@ -14,7 +14,8 @@ $error = '';
 $notice = $_SESSION['results_notice'] ?? '';
 unset($_SESSION['results_notice']);
 $test = $attempt = null;
-$attempts = $answers = [];
+$attempts = $answers = $resultClasses = [];
+$classFilter = 0;
 $canGrantRetake = false;
 $retakeGranted = false;
 $score = $_POST['points'] ?? [];
@@ -47,6 +48,15 @@ try {
         http_response_code(404);
         throw new DomainException('Тест не знайдено.');
     }
+    $resultClasses = query('SELECT c.* FROM classes c WHERE
+        EXISTS (SELECT 1 FROM test_classes tc WHERE tc.test_id = ? AND tc.class_id = c.id)
+        OR EXISTS (SELECT 1 FROM attempts a WHERE a.test_id = ? AND a.class_id = c.id)
+        ORDER BY c.grade, c.section', [$testId, $testId])->fetchAll();
+    $classFilter = max(0, (int) ($_GET['class'] ?? $_SESSION['results_class_filter'][$testId] ?? 0));
+    if ($classFilter && !in_array($classFilter, array_map('intval', array_column($resultClasses, 'id')), true)) {
+        $classFilter = 0;
+    }
+    $_SESSION['results_class_filter'][$testId] = $classFilter;
     if ($attemptId) {
         $attempt = query('SELECT a.*, c.grade AS class_grade, c.section,
             TIMESTAMPDIFF(SECOND, a.started_at, a.submitted_at) AS duration
@@ -163,8 +173,8 @@ try {
                 FROM attempt_answers aa JOIN questions q ON q.id = aa.question_id
                 WHERE q.test_id = ? GROUP BY aa.attempt_id
             ) progress ON progress.attempt_id = a.id
-            WHERE a.test_id = ? ORDER BY $order",
-            [$testId, $testId])->fetchAll();
+            WHERE a.test_id = ? AND (? = 0 OR a.class_id = ?) ORDER BY $order",
+            [$testId, $testId, $classFilter, $classFilter])->fetchAll();
     }
     if (!$quickReview) {
         foreach ($answers as &$answer) {
@@ -268,15 +278,28 @@ value="<?= e($score[$answer['id']] ?? $answer['awarded_points']) ?>"></label><?p
 <?php else: ?>
 <section class="panel question-editor">
 <h2>Хід тестування</h2>
+<form method="get" class="toolbar">
+    <input type="hidden" name="test" value="<?= $testId ?>">
+    <?php if ($sort !== ''): ?><input type="hidden" name="sort" value="<?= e($sort) ?>"><input type="hidden" name="direction" value="<?= e($direction) ?>"><?php endif ?>
+    <label>Клас
+        <select name="class">
+            <option value="0">Усі класи</option>
+            <?php foreach ($resultClasses as $resultClass): ?>
+            <option value="<?= $resultClass['id'] ?>" <?= $classFilter === (int) $resultClass['id'] ? 'selected' : '' ?>><?= e(className($resultClass)) ?></option>
+            <?php endforeach ?>
+        </select>
+    </label>
+    <button>Показати</button>
+</form>
 <p class="hint" id="live-refresh-status">Таблиця оновлюється кожні 5 секунд. Розгорнуті відповіді показано окремо від правильних і неправильних варіантів.</p>
 <div id="live-results" class="results-scroll" tabindex="0" aria-label="Таблиця результатів учнів">
-<?php if (!$attempts): ?><p>Учні ще не почали тест.</p><?php else: ?>
+<?php if (!$attempts): ?><p><?= $classFilter ? 'У цьому класі ще немає спроб тестування.' : 'Учні ще не почали тест.' ?></p><?php else: ?>
 <table class="results-table">
 <thead><tr>
 <?php foreach ($sortColumns as $key => [$label, , $defaultDirection]):
     $active = $sort === $key;
     $nextDirection = $active ? ($direction === 'asc' ? 'desc' : 'asc') : $defaultDirection;
-    $sortUrl = 'results.php?' . http_build_query(['test' => $testId, 'sort' => $key, 'direction' => $nextDirection]) . '#live-results';
+    $sortUrl = 'results.php?' . http_build_query(['test' => $testId, 'class' => $classFilter, 'sort' => $key, 'direction' => $nextDirection]) . '#live-results';
 ?>
 <th scope="col"<?= $active ? ' aria-sort="' . ($direction === 'asc' ? 'ascending' : 'descending') . '"' : '' ?>>
     <a class="result-sort" href="<?= e($sortUrl) ?>"><?= e($label) ?><span aria-hidden="true"><?= $active ? ($direction === 'asc' ? '↑' : '↓') : '↕' ?></span></a>
