@@ -32,12 +32,9 @@ if [[ -n "$(git --git-dir="$REPO_DIR" ls-tree -r --name-only "$revision" -- conf
 fi
 
 archive="$(mktemp "$DEPLOY_DIR/release.XXXXXXXX.tar")"
-trap 'rm -f -- "$archive"' EXIT
-git --git-dir="$REPO_DIR" archive --format=tar --output="$archive" "$revision" -- \
-    .htaccess app assets database config.example.php \
-    index.php teacher.php results.php admin.php admin-students.php student-account.php \
-    quiz.php teacher-quizzes.php \
-    telegram-webhook.php telegram-registration.php telegram-login.php
+next_deploy_script=''
+trap 'rm -f -- "$archive" "${next_deploy_script:-}"' EXIT
+git --git-dir="$REPO_DIR" archive --format=tar --output="$archive" "$revision"
 
 if [[ ! -f "$DEPLOY_DIR/deployed-revision" ]]; then
     backup_dir="$DEPLOY_DIR/first-deploy-backup"
@@ -50,7 +47,12 @@ if [[ ! -f "$DEPLOY_DIR/deployed-revision" ]]; then
 fi
 
 echo "Publishing school.sevia.com.ua..."
-tar -xf - -C "$APP_DIR" < "$archive"
+next_deploy_script="$(mktemp "$APP_DIR/.deploy-school.XXXXXXXX.sh")"
+git --git-dir="$REPO_DIR" show "$revision:deploy-school.sh" > "$next_deploy_script"
+chmod 0755 "$next_deploy_script"
+# Replace the running script atomically after extracting the rest of the release.
+tar --exclude=deploy-school.sh -xf - -C "$APP_DIR" < "$archive"
+mv -f -- "$next_deploy_script" "$APP_DIR/deploy-school.sh"
 printf '%s\n' "$revision" > "$DEPLOY_DIR/deployed-revision"
 
 printf 'Deployed %s to %s\n' "$revision" "$APP_DIR"
