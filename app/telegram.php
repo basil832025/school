@@ -19,12 +19,16 @@ function newTelegramCode(int $studentId, string $purpose): string
 function telegramMenu(string $text, int $studentId): array
 {
     $code = newTelegramCode($studentId, 'keyboard');
-    $url = telegramConfig()['url'] . '/telegram-login.php?mini_app=1&next=tests&keyboard=1&student=' . $studentId . '#launch=' . $code;
+    $url = telegramConfig()['url'] . '/telegram-login.php?mini_app=1&keyboard=1&student=' . $studentId;
+    $launch = '#launch=' . $code;
     return [
         'text' => $text,
         'reply_markup' => [
             'keyboard' => [
-                [['text' => 'Тести', 'web_app' => ['url' => $url]]],
+                [
+                    ['text' => 'Тести', 'web_app' => ['url' => $url . '&next=tests' . $launch]],
+                    ['text' => 'Вікторини', 'web_app' => ['url' => $url . '&next=quizzes' . $launch]],
+                ],
                 [['text' => 'Кабінет учня'], ['text' => 'Мої результати']],
             ],
             'resize_keyboard' => true,
@@ -55,6 +59,7 @@ function telegramStudentLink(string $destination): array
     $url = telegramConfig()['url'] . '/telegram-login.php?mini_app=1&next=' . $destination;
     $label = match ($destination) {
         'tests' => 'Відкрити тести',
+        'quizzes' => 'Відкрити вікторини',
         'results' => 'Переглянути результати',
         default => 'Відкрити кабінет учня',
     };
@@ -74,6 +79,7 @@ function telegramRegistration(array $profile, array $message): array
     if ($profile['student_id']) {
         $destination = match ($message['text'] ?? '') {
             'Тести', '/tests', '/start tests' => 'tests',
+            'Вікторини', '/quiz', '/quizzes', '/start quizzes' => 'quizzes',
             'Кабінет учня', '/account' => 'account',
             'Мої результати', '/results' => 'results',
             default => null,

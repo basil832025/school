@@ -11,12 +11,15 @@ $error = '';
 $miniApp = ($_GET['mini_app'] ?? '') === '1';
 $keyboardLaunch = $miniApp && ($_GET['keyboard'] ?? '') === '1';
 $keyboardStudent = $keyboardLaunch ? (int) ($_GET['student'] ?? 0) : 0;
+$destination = $_GET['next'] ?? ($keyboardLaunch ? 'tests' : '');
+$sectionTitle = $destination === 'quizzes' ? 'Вікторини' : 'Тести';
+$keyboardHelp = 'Онови меню командою /start і натисни «' . $sectionTitle . '».';
 $connection = null;
 if ($keyboardLaunch && $_SERVER['REQUEST_METHOD'] === 'GET') {
     try {
         $sessionStudent = !empty($_SESSION['telegram_mini_app']) ? currentStudent() : null;
         if ($sessionStudent && (!$keyboardStudent || (int) $sessionStudent['id'] === $keyboardStudent)) {
-            redirect('index.php#tests');
+            redirect(telegramLoginDestination($destination, $sessionStudent));
         }
         $device = $_COOKIE['school_telegram_device'] ?? '';
         if ($keyboardStudent && is_string($device) && preg_match('/^[a-f0-9]{64}$/D', $device)) {
@@ -26,7 +29,7 @@ if ($keyboardLaunch && $_SERVER['REQUEST_METHOD'] === 'GET') {
                 AND c.expires_at > NOW() AND r.stage = 'done'", [hash('sha256', $device), $keyboardStudent])->fetch();
             if ($student) {
                 startTelegramStudentSession($student, true);
-                redirect('index.php#tests');
+                redirect(telegramLoginDestination($destination, $student));
             }
         }
     } catch (PDOException $exception) {
@@ -62,7 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 LEFT JOIN telegram_registrations r ON r.student_id = s.id
                 WHERE c.code_hash = ? AND c.purpose = ? AND c.expires_at > NOW() FOR UPDATE", [$hash, $purpose])->fetch();
             if (!$student || ($keyboardLaunch && ((int) $student['id'] !== $keyboardStudent || !$student['class_id']))) {
-                throw new DomainException($keyboardLaunch ? 'Онови меню командою /start і натисни «Тести».' : 'Посилання вже використано або воно прострочене.');
+                throw new DomainException($keyboardLaunch ? $keyboardHelp : 'Посилання вже використано або воно прострочене.');
             }
             query('DELETE FROM telegram_codes WHERE code_hash = ?', [$hash]);
             if ($keyboardLaunch) {
@@ -79,11 +82,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         startTelegramStudentSession($student, $miniApp);
-        redirect(match ($_GET['next'] ?? '') {
-            'tests' => $student['class_id'] ? 'index.php?filter_class=' . $student['class_id'] . '#tests' : 'index.php#tests',
-            'results' => 'student-account.php#history',
-            default => 'student-account.php',
-        });
+        redirect(telegramLoginDestination($destination, $student));
     } catch (Throwable $exception) {
         if ($connection?->inTransaction()) {
             $connection->rollBack();
@@ -91,6 +90,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = $exception instanceof DomainException ? $exception->getMessage() : 'Не вдалося увійти.';
     }
 }
+function telegramLoginDestination(mixed $destination, array $student): string
+{
+    return match ($destination) {
+        'tests' => empty($student['class_id']) ? 'index.php#tests' : 'index.php?filter_class=' . (int) $student['class_id'] . '#tests',
+        'quizzes' => 'quiz.php',
+        'results' => 'student-account.php#history',
+        default => 'student-account.php',
+    };
+}
+
 function startTelegramStudentSession(array $student, bool $miniApp): void
 {
     session_regenerate_id(true);
@@ -98,14 +107,14 @@ function startTelegramStudentSession(array $student, bool $miniApp): void
         'telegram_mini_app' => $miniApp];
 }
 
-pageStart('Тести', 'Кабінет учня', !$miniApp);
+pageStart($sectionTitle, 'Кабінет учня', !$miniApp);
 ?>
 <main class="teacher">
 <section class="panel login-panel">
-<h1><?= $miniApp ? 'Тести' : 'Вхід через Telegram' ?></h1>
+<h1><?= $miniApp ? e($sectionTitle) : 'Вхід через Telegram' ?></h1>
 <?php if ($error): ?><p class="alert error" role="alert"><?= e($error) ?></p><?php endif ?>
 <?php if ($keyboardLaunch && !$error): ?>
-<p id="telegram-keyboard-help" hidden>Онови меню командою /start і натисни «Тести».</p>
+<p id="telegram-keyboard-help" hidden><?= e($keyboardHelp) ?></p>
 <?php else: ?>
 <p><?= $miniApp && !$error ? 'Відкриваємо розділ. Якщо він не завантажився, відкрий його кнопкою в меню бота.' : 'Щоб отримати нове посилання, натисни потрібну кнопку в меню бота.' ?></p>
 <?php endif ?>
