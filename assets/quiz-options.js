@@ -21,3 +21,46 @@ for (const button of document.querySelectorAll('[data-quiz-add-option]')) {
         text.focus();
     });
 }
+
+for (const preview of document.querySelectorAll('[data-quiz-image-preview]')) {
+    const editor = preview.closest('details');
+    const urlInput = preview.querySelector('[name="explanation_image_url"]');
+    const fileInput = preview.querySelector('[name="explanation_image"]');
+    const thumbnail = preview.querySelector('img');
+    const error = preview.querySelector('[role="status"]');
+    let objectUrl;
+    let selectedFile;
+    let timer;
+
+    function refreshPreview() {
+        if (!editor.open) return;
+
+        let source = urlInput.value.trim();
+        if (!/^https:\/\//i.test(source) && !/^uploads\/question-images\/[a-f0-9]{32}\.(png|jpg|webp|gif)$/.test(source)) {
+            source = '';
+        }
+        const file = fileInput.files[0];
+        if (file !== selectedFile) {
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+            objectUrl = file ? URL.createObjectURL(file) : null;
+            selectedFile = file;
+        }
+        source = objectUrl || source;
+        if ((thumbnail.getAttribute('src') || '') === source) return;
+
+        thumbnail.hidden = true;
+        error.hidden = true;
+        if (source) thumbnail.src = source;
+        else thumbnail.removeAttribute('src');
+    }
+
+    thumbnail.addEventListener('load', () => { thumbnail.hidden = false; });
+    thumbnail.addEventListener('error', () => { error.hidden = !thumbnail.hasAttribute('src'); });
+    urlInput.addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(refreshPreview, 350);
+    });
+    fileInput.addEventListener('change', refreshPreview);
+    editor.addEventListener('toggle', refreshPreview);
+    refreshPreview();
+}

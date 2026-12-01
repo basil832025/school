@@ -178,8 +178,12 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
                     <button type="button" class="secondary" data-quiz-add-option <?= $rowCount >= 12 ? 'hidden' : '' ?>>+ Додати варіант</button>
                 </fieldset>
                 <label>Пояснення правильної відповіді<textarea name="explanation" maxlength="10000"><?= e($formQuestion['explanation'] ?? '') ?></textarea></label>
-                <label>Посилання на зображення пояснення<input name="explanation_image_url" maxlength="2000" value="<?= e($formQuestion['explanation_image_url'] ?? '') ?>"></label>
-                <label>Або файл зображення пояснення<input type="file" name="explanation_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+                <div class="quiz-explanation-image" data-quiz-image-preview>
+                    <label>Посилання на зображення пояснення<input name="explanation_image_url" maxlength="2000" value="<?= e($formQuestion['explanation_image_url'] ?? '') ?>"></label>
+                    <img class="quiz-image-thumbnail" alt="Мініатюра зображення до пояснення" referrerpolicy="no-referrer" hidden>
+                    <p class="hint" role="status" hidden>Не вдалося завантажити мініатюру.</p>
+                    <label>Або файл зображення пояснення<input type="file" name="explanation_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+                </div>
                 <div><button name="action" value="save_question">Зберегти запитання</button>
                 <?php if ($question): ?><button name="action" value="delete_question" formnovalidate>Видалити</button><?php endif ?></div>
             </form>

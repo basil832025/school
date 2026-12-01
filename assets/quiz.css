@@ -19,6 +19,8 @@
 .quiz-question { font-size: clamp(1.25rem, 4vw, 1.85rem); font-weight: 700; }
 .quiz-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .quiz-image { display: block; max-width: 100%; max-height: 28rem; object-fit: contain; margin-block: 1rem; }
+.quiz-explanation-image { display: grid; gap: .5rem; }
+.quiz-image-thumbnail { max-width: min(100%, 12rem); max-height: 8rem; object-fit: contain; border-radius: 6px; }
 .quiz-answers fieldset { display: grid; gap: .6rem; margin: 0 0 1rem; border: 0; padding: 0; }
 .quiz-answers legend { margin-bottom: .5rem; }
 .quiz-answers label { display: flex; align-items: center; gap: .75rem; padding: .65rem .8rem; background: #f5f8fc; border: 1px solid #dce4ed; border-radius: 7px; cursor: pointer; }
