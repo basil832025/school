@@ -20,13 +20,15 @@ if (isset($_GET['live'])) {
     require __DIR__ . '/app/quiz_endpoint.php';
 }
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT) ?: 0;
+$viewGame = filter_input(INPUT_GET, 'game', FILTER_VALIDATE_INT) ?: 0;
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $uploads = [];
     try {
         quizCheckCsrf();
-        $id = quizDraftAction(textField('action', 40), (int) $account['id'], $uploads);
-        redirect('teacher-quizzes.php?id=' . $id);
+        $action = textField('action', 40);
+        $id = quizDraftAction($action, (int) $account['id'], $uploads);
+        redirect('teacher-quizzes.php?id=' . $id . ($action === 'save_classes' && $viewGame ? '&game=' . $viewGame : ''));
     } catch (Throwable $problem) {
         foreach ($uploads as $file) {
             @unlink($file);
@@ -40,24 +42,69 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$draft = $id ? query('SELECT q.*,g.code,g.status FROM quizzes q LEFT JOIN quiz_games g ON g.quiz_id=q.id
-    WHERE q.id=? AND q.teacher_id=?', [$id, $account['id']])->fetch() : null;
-$list = !$id ? query('SELECT q.id,q.title,g.status FROM quizzes q LEFT JOIN quiz_games g ON g.quiz_id=q.id
+$draft = $id ? query('SELECT * FROM quizzes WHERE id=? AND teacher_id=?', [$id, $account['id']])->fetch() : null;
+$games = $draft ? query('SELECT id,code,status FROM quiz_games WHERE quiz_id=? ORDER BY id DESC', [$id])->fetchAll() : [];
+$latestGame = $games[0] ?? null;
+$game = (array_column($games, null, 'id')[$viewGame] ?? null) ?? $latestGame;
+$assigned = $draft ? query('SELECT class_id FROM quiz_classes WHERE quiz_id=?', [$id])->fetchAll(PDO::FETCH_COLUMN) : [];
+$classes = query('SELECT * FROM classes ORDER BY grade,section')->fetchAll();
+$list = !$id ? query('SELECT q.id,q.title,(SELECT status FROM quiz_games g WHERE g.quiz_id=q.id ORDER BY g.id DESC LIMIT 1) AS status FROM quizzes q
     WHERE q.teacher_id=? ORDER BY q.id DESC', [$account['id']])->fetchAll() : [];
+$statuses = [null => 'Чернетка', 'lobby' => 'Кімната відкрита', 'playing' => 'Триває', 'finished' => 'Завершено'];
+
+function quizClassChoices(array $classes, array $selected): void
+{
+    $checked = array_map('strval', array_filter($selected, 'is_scalar'));
+    ?>
+    <fieldset><legend>Доступно для класів</legend><div class="class-choices">
+    <?php foreach ($classes as $class): ?>
+        <label><input type="checkbox" name="classes[]" value="<?= e($class['id']) ?>"
+            <?= in_array((string) $class['id'], $checked, true) ? 'checked' : '' ?>> <?= e(className($class)) ?></label>
+    <?php endforeach ?>
+    </div></fieldset>
+    <?php
+}
+
+$submittedClasses = is_array($_POST['classes'] ?? null) ? $_POST['classes'] : [];
 
 pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes');
 ?>
 <link rel="stylesheet" href="assets/quiz.css">
 <main class="quiz-shell">
 <?php if ($error): ?><p class="quiz-error" role="alert"><?= e($error) ?></p><?php endif ?>
-<?php if ($draft && $draft['code']): ?>
+<?php if ($draft): ?>
     <a href="teacher-quizzes.php">Усі вікторини</a>
     <h1><?= e($draft['title']) ?></h1>
-    <p>Код кімнати <strong class="quiz-code"><?= e($draft['code']) ?></strong> · <a href="quiz.php?code=<?= e($draft['code']) ?>">Посилання для учнів</a></p>
-    <?php $code = $draft['code']; require __DIR__ . '/app/quiz_live_view.php'; ?>
+    <details class="quiz-panel" <?= !$game || ($_POST['action'] ?? '') === 'save_classes' ? 'open' : '' ?>>
+        <summary>Призначені класи</summary>
+        <form method="post" class="quiz-form">
+            <?= csrf() ?><input type="hidden" name="quiz_id" value="<?= e($id) ?>">
+            <?php quizClassChoices($classes, ($_POST['action'] ?? '') === 'save_classes' ? $submittedClasses : $assigned); ?>
+            <?php if (($latestGame['status'] ?? '') === 'lobby'): ?>
+                <p>Якщо зняти позначку з класу, його учнів буде вилучено з кімнати очікування.</p>
+            <?php endif ?>
+            <div><button name="action" value="save_classes">Зберегти класи</button></div>
+        </form>
+    </details>
+<?php endif ?>
+<?php if ($draft && $game): ?>
+    <?php if (count($games) > 1): ?>
+        <nav class="quiz-panel" aria-label="Історія ігор"><strong>Історія ігор</strong><ul>
+        <?php foreach ($games as $index => $item): ?>
+            <li><a href="?id=<?= e($id) ?>&amp;game=<?= e($item['id']) ?>" <?= $item['id'] === $game['id'] ? 'aria-current="page"' : '' ?>>
+                Гра <?= count($games) - $index ?> · <?= e($item['code']) ?> · <?= e($statuses[$item['status']]) ?></a></li>
+        <?php endforeach ?>
+        </ul></nav>
+    <?php endif ?>
+    <?php if ($latestGame['status'] === 'finished' || $game['id'] === $latestGame['id']): ?>
+        <form method="post" class="quiz-panel" id="quiz-reopen" <?= $latestGame['status'] !== 'finished' ? 'hidden' : '' ?>>
+            <?= csrf() ?><input type="hidden" name="quiz_id" value="<?= e($id) ?>">
+            <button name="action" value="open">Відкрити нову кімнату</button>
+        </form>
+    <?php endif ?>
+    <p>Код кімнати <strong class="quiz-code"><?= e($game['code']) ?></strong> · <a href="quiz.php?code=<?= e($game['code']) ?>">Посилання для учнів</a></p>
+    <?php $code = $game['code']; require __DIR__ . '/app/quiz_live_view.php'; ?>
 <?php elseif ($draft): ?>
-    <a href="teacher-quizzes.php">Усі вікторини</a>
-    <h1><?= e($draft['title']) ?></h1>
     <p>Команд: <?= e($draft['team_count']) ?> · Час на відповідь: <?= e($draft['seconds']) ?> с</p>
     <?php
     $questions = query('SELECT * FROM quiz_questions WHERE quiz_id=? ORDER BY id', [$id])->fetchAll();
@@ -94,19 +141,15 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
     <?php if ($list): ?>
         <ul class="quiz-panel"><?php foreach ($list as $item): ?>
             <li><a href="?id=<?= e($item['id']) ?>"><?= e($item['title']) ?></a>
-                · <?= e([null => 'Чернетка', 'lobby' => 'Кімната відкрита', 'playing' => 'Триває', 'finished' => 'Завершено'][$item['status']]) ?></li>
+                · <?= e($statuses[$item['status']]) ?></li>
         <?php endforeach ?></ul>
     <?php endif ?>
     <section class="quiz-panel">
         <h2>Нова вікторина</h2>
         <form method="post" class="quiz-form">
             <?= csrf() ?>
-            <label>Назва<input name="title" required maxlength="150"></label>
-            <label>Клас<select name="class_id" required><option value="">Оберіть клас</option>
-                <?php foreach (query('SELECT * FROM classes ORDER BY grade,section') as $class): ?>
-                    <option value="<?= e($class['id']) ?>"><?= e(className($class)) ?></option>
-                <?php endforeach ?>
-            </select></label>
+            <label>Назва<input name="title" required maxlength="150" value="<?= e($_POST['title'] ?? '') ?>"></label>
+            <?php quizClassChoices($classes, $submittedClasses); ?>
             <label>Предмет<select name="subject_id" required><option value="">Оберіть предмет</option>
                 <?php foreach (query('SELECT * FROM subjects ORDER BY name') as $subject): ?>
                     <option value="<?= e($subject['id']) ?>"><?= e($subject['name']) ?></option>

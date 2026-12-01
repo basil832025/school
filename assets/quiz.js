@@ -322,6 +322,8 @@ function drawState(state, started) {
     }));
     if (status === 'finished') {
         finished = true;
+        const reopen = document.querySelector('#quiz-reopen');
+        if (staff && reopen) reopen.hidden = false;
         render(screen, state.status, () => [finalScreen(state)]);
         controls.replaceChildren();
         if (staff) report.replaceChildren(drawReport(state));

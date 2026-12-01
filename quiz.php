@@ -31,8 +31,8 @@ if ($code && $account) {
         $room = quizGame($code, false, (int) $account['id']);
         $member = (bool) query('SELECT 1 FROM quiz_players WHERE game_id=? AND student_id=?',
             [$room['id'], $account['id']])->fetchColumn();
-        if (!$member && ($room['status'] !== 'lobby' || (int) $account['class_id'] !== (int) $room['class_id'])) {
-            throw new DomainException('Реєстрація закрита або кімната призначена для іншого класу.');
+        if (!$member && !quizCanJoin($room, $account)) {
+            throw new DomainException('Реєстрація закрита або ваш клас не має доступу до цієї кімнати.');
         }
         $game = $room;
     } catch (DomainException $problem) {

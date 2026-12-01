@@ -13,6 +13,14 @@ CREATE TABLE IF NOT EXISTS quizzes (
  FOREIGN KEY (subject_id) REFERENCES subjects(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS quiz_classes (
+ quiz_id INT UNSIGNED NOT NULL,
+ class_id INT UNSIGNED NOT NULL,
+ PRIMARY KEY (quiz_id, class_id),
+ FOREIGN KEY (quiz_id) REFERENCES quizzes(id),
+ FOREIGN KEY (class_id) REFERENCES classes(id)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS quiz_questions (
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
  quiz_id INT UNSIGNED NOT NULL,
@@ -27,9 +35,10 @@ CREATE TABLE IF NOT EXISTS quiz_questions (
 
 CREATE TABLE IF NOT EXISTS quiz_games (
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
- quiz_id INT UNSIGNED NOT NULL UNIQUE,
+ quiz_id INT UNSIGNED NOT NULL,
  code CHAR(8) NOT NULL UNIQUE,
  status ENUM('lobby','playing','finished') NOT NULL DEFAULT 'lobby',
+ KEY quiz_games_quiz_id (quiz_id),
  FOREIGN KEY (quiz_id) REFERENCES quizzes(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
