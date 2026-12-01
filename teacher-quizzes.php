@@ -129,26 +129,64 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
     </section>
     <?php
     foreach ([...$questions, null] as $index => $question):
+        $questionId = $question['id'] ?? 0;
+        $options = $question ? quizJson($question['options']) : [];
+        $correct = $question ? quizJson($question['correct']) : [];
+        $retry = $error && ($_POST['action'] ?? '') === 'save_question'
+            && ($_POST['question_id'] ?? '') === (string) $questionId;
+        $formQuestion = $retry ? $_POST : ($question ?? []);
+        $formRows = $retry && is_array($_POST['options'] ?? null)
+            ? $_POST['options'] : ['', ...$options];
+        $formCorrect = $retry
+            ? (is_array($_POST['correct'] ?? null) ? $_POST['correct'] : [])
+            : array_map('strval', $correct);
+        $rowCount = min(12, max(4, $retry ? count($formRows) : count($options)));
     ?>
-        <details class="quiz-panel" <?= $question ? '' : 'open' ?>>
-            <summary><?= $question ? e(($index + 1) . '. ' . mb_strimwidth($question['prompt'], 0, 100, '…')) : 'Додати запитання' ?></summary>
+        <article class="quiz-panel question-preview">
+        <?php if ($question): ?>
+            <h3><?= $index + 1 ?>. <?= nl2br(e($question['prompt'])) ?></h3>
+            <p class="hint"><?= count($correct) > 1 ? 'Кілька правильних відповідей' : 'Одна правильна відповідь' ?></p>
+            <?php questionImage($question, 'Ілюстрація до запитання'); ?>
+            <ul class="quiz-option-preview">
+                <?php foreach ($options as $optionIndex => $option):
+                    $isCorrect = in_array($optionIndex + 1, $correct, true);
+                ?>
+                    <li class="<?= $isCorrect ? 'correct-answer' : '' ?>"><?= $isCorrect ? '✓ ' : '○ ' ?><?= e($option) ?></li>
+                <?php endforeach ?>
+            </ul>
+        <?php endif ?>
+        <details <?= !$question || $retry ? 'open' : '' ?>>
+            <summary><?= $question ? 'Редагувати запитання' : 'Додати запитання' ?></summary>
             <form method="post" class="quiz-form" enctype="multipart/form-data">
                 <?= csrf() ?>
                 <input type="hidden" name="quiz_id" value="<?= e($id) ?>">
                 <input type="hidden" name="question_id" value="<?= e($question['id'] ?? 0) ?>">
-                <label>Запитання<textarea name="prompt" required maxlength="10000"><?= e($question['prompt'] ?? '') ?></textarea></label>
-                <label>Посилання на зображення запитання<input name="image_url" maxlength="2000" value="<?= e($question['image_url'] ?? '') ?>"></label>
+                <label>Запитання<textarea name="prompt" required maxlength="10000"><?= e($formQuestion['prompt'] ?? '') ?></textarea></label>
+                <label>Посилання на зображення запитання<input name="image_url" maxlength="2000" value="<?= e($formQuestion['image_url'] ?? '') ?>"></label>
                 <label>Або файл зображення запитання<input type="file" name="question_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>
-                <label>Варіанти (кожен з нового рядка)<textarea name="options" required maxlength="6000"><?= $question ? e(implode("\n", quizJson($question['options']))) : '' ?></textarea></label>
-                <label>Номери правильних варіантів через кому<input name="correct" required maxlength="80" placeholder="1, 3" value="<?= $question ? e(implode(', ', quizJson($question['correct']))) : '' ?>"></label>
-                <label>Пояснення правильної відповіді<textarea name="explanation" maxlength="10000"><?= e($question['explanation'] ?? '') ?></textarea></label>
-                <label>Посилання на зображення пояснення<input name="explanation_image_url" maxlength="2000" value="<?= e($question['explanation_image_url'] ?? '') ?>"></label>
+                <fieldset data-quiz-options>
+                    <legend>Варіанти відповіді</legend>
+                    <p class="hint">Заповніть щонайменше два рядки й позначте правильні варіанти.</p>
+                    <?php for ($row = 1; $row <= $rowCount; $row++): ?>
+                        <div class="option-row">
+                            <input type="text" name="options[<?= $row ?>]" maxlength="6000" aria-label="Варіант <?= $row ?>"
+                                placeholder="Варіант <?= $row ?>" value="<?= e($formRows[$row] ?? '') ?>">
+                            <label><input type="checkbox" name="correct[]" value="<?= $row ?>"
+                                aria-label="Варіант <?= $row ?> правильний" <?= in_array((string) $row, $formCorrect, true) ? 'checked' : '' ?>> Правильна</label>
+                        </div>
+                    <?php endfor ?>
+                    <button type="button" class="secondary" data-quiz-add-option <?= $rowCount >= 12 ? 'hidden' : '' ?>>+ Додати варіант</button>
+                </fieldset>
+                <label>Пояснення правильної відповіді<textarea name="explanation" maxlength="10000"><?= e($formQuestion['explanation'] ?? '') ?></textarea></label>
+                <label>Посилання на зображення пояснення<input name="explanation_image_url" maxlength="2000" value="<?= e($formQuestion['explanation_image_url'] ?? '') ?>"></label>
                 <label>Або файл зображення пояснення<input type="file" name="explanation_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>
                 <div><button name="action" value="save_question">Зберегти запитання</button>
                 <?php if ($question): ?><button name="action" value="delete_question" formnovalidate>Видалити</button><?php endif ?></div>
             </form>
         </details>
+        </article>
     <?php endforeach ?>
+    <script src="assets/quiz-options.js" defer></script>
     <?php if ($questions): ?>
         <form method="post" class="quiz-panel"><?= csrf() ?><input type="hidden" name="quiz_id" value="<?= e($id) ?>">
             <button name="action" value="open">Відкрити кімнату</button>

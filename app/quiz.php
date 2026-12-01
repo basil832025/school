@@ -172,17 +172,7 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
             throw new DomainException('Невідома дія.');
         }
         $question = quizInt('question_id', 0, PHP_INT_MAX);
-        $options = array_map('trim', preg_split('/\R/u', textField('options', 6000)));
-        $key = textField('correct', 80);
-        if (count($options) < 2 || count($options) > 12 || in_array('', $options, true)
-            || !preg_match('/^\d{1,2}(?:\s*,\s*\d{1,2})*$/D', $key)) {
-            throw new DomainException('Введіть 2–12 варіантів, кожен з нового рядка, та номери правильних варіантів через кому.');
-        }
-        $correct = array_values(array_unique(array_map('intval', explode(',', $key))));
-        sort($correct);
-        if (min($correct) < 1 || max($correct) > count($options)) {
-            throw new DomainException('Номер правильної відповіді поза списком.');
-        }
+        [$options, $correct] = quizFormAnswers($_POST['options'] ?? [], $_POST['correct'] ?? []);
         $explanation = $_POST['explanation'] ?? '';
         if (!is_string($explanation) || mb_strlen($explanation) > 10000) {
             throw new DomainException('Пояснення має містити до 10 000 символів.');
@@ -201,6 +191,39 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
         }
         return $id;
     });
+}
+
+function quizFormAnswers(mixed $rows, mixed $marked): array
+{
+    if (!is_array($rows) || count($rows) > 12 || !is_array($marked) || count($marked) > 12) {
+        throw new DomainException('Додайте від 2 до 12 варіантів відповіді.');
+    }
+    foreach ($marked as $index) {
+        if (!is_string($index) || !preg_match('/^(?:[1-9]|1[0-2])$/D', $index)
+            || !is_string($rows[$index] ?? null) || trim($rows[$index]) === '') {
+            throw new DomainException('Заповніть усі варіанти, позначені як правильні.');
+        }
+    }
+    $options = $correct = [];
+    ksort($rows, SORT_NUMERIC);
+    foreach ($rows as $index => $value) {
+        if (!is_int($index) || $index < 1 || $index > 12 || !is_string($value) || preg_match('/\R/u', trim($value))) {
+            throw new DomainException('Кожен варіант має містити один рядок тексту.');
+        }
+        if (trim($value) !== '') {
+            $options[] = trim($value);
+            if (in_array((string) $index, $marked, true)) {
+                $correct[] = count($options);
+            }
+        }
+    }
+    if (count($options) < 2 || mb_strlen(implode("\n", $options)) > 6000) {
+        throw new DomainException('Додайте від 2 до 12 варіантів загальною довжиною до 6000 символів.');
+    }
+    if (!$correct) {
+        throw new DomainException('Позначте щонайменше один правильний варіант.');
+    }
+    return [$options, $correct];
 }
 
 function quizInsertQuestion(int $quiz, array $values): void
