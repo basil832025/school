@@ -14,6 +14,39 @@ function quizCheckCsrf(): void
     }
 }
 
+function quizTeacherError(Throwable $error, string $action): string
+{
+    if ($error instanceof DomainException) {
+        return $error->getMessage();
+    }
+
+    $reference = bin2hex(random_bytes(4));
+    error_log('[quiz ' . $reference . '] ' . $action . ': ' . $error);
+    $operation = match ($action) {
+        'create' => 'Не вдалося створити вікторину.',
+        'save_classes' => 'Не вдалося зберегти призначені класи.',
+        'save_question' => 'Не вдалося зберегти запитання.',
+        'delete_question' => 'Не вдалося видалити запитання.',
+        'open' => 'Не вдалося відкрити кімнату.',
+        'next' => 'Не вдалося почати тур.',
+        'publish' => 'Не вдалося показати правильну відповідь.',
+        'finish' => 'Не вдалося завершити вікторину.',
+        'load' => 'Не вдалося завантажити вікторини.',
+        default => 'Не вдалося виконати дію у вікторині.',
+    };
+    $databaseCode = $error instanceof PDOException ? (int) ($error->errorInfo[1] ?? 0) : 0;
+    $reason = match ($databaseCode) {
+        1054, 1146 => 'На сервері відсутні потрібні таблиці або поля. Попросіть адміністратора виконати php app/setup_quizzes.php після оновлення сайту.',
+        1044, 1045, 1142, 1143 => 'База даних відхилила доступ. Попросіть адміністратора перевірити права підключення і запису.',
+        1205, 1213 => 'Одночасне оновлення заблокувало цю дію. Повторіть спробу.',
+        1040, 2002, 2003, 2006, 2013 => 'Зв’язок із базою даних перервався. Оновіть сторінку й перевірте стан вікторини перед повторною спробою.',
+        1451, 1452 => 'Пов’язані дані змінилися. Оновіть сторінку й перевірте вибрані класи, предмет або кімнату.',
+        1062 => 'У базі вже є запис із таким ідентифікатором. Оновіть сторінку й перевірте, чи створено запис.',
+        default => 'Сервер не зміг завершити дію. Передайте код помилки адміністратору.',
+    };
+    return $operation . ' ' . $reason . ' Код помилки ' . $reference . '.';
+}
+
 function quizJson(string $value): array
 {
     return json_decode($value, true, 512, JSON_THROW_ON_ERROR);
@@ -28,7 +61,12 @@ function quizInt(string $name, int $min, int $max): int
 {
     $value = filter_var($_POST[$name] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
     if ($value === false) {
-        throw new DomainException('Перевірте числові поля.');
+        throw new DomainException(match ($name) {
+            'subject_id' => 'Оберіть предмет зі списку.',
+            'teams' => "Кількість команд має бути цілим числом від $min до $max.",
+            'seconds' => "Час на відповідь має бути цілим числом від $min до $max секунд.",
+            default => 'Вибраний запис недоступний. Оновіть сторінку й повторіть дію.',
+        });
     }
     return $value;
 }
@@ -50,7 +88,9 @@ function quizTransaction(callable $operation): mixed
         db()->commit();
         return $result;
     } catch (Throwable $error) {
-        db()->rollBack();
+        if (db()->inTransaction()) {
+            db()->rollBack();
+        }
         throw $error;
     }
 }
@@ -64,8 +104,12 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
             if (!query('SELECT id FROM subjects WHERE id = ?', [$subject])->fetchColumn()) {
                 throw new DomainException('Оберіть предмет.');
             }
+            $title = $_POST['title'] ?? '';
+            if (!is_string($title) || trim($title) === '' || mb_strlen(trim($title)) > 150) {
+                throw new DomainException('Введіть назву вікторини довжиною до 150 символів.');
+            }
             query('INSERT INTO quizzes (teacher_id,class_id,subject_id,title,team_count,distribution,seconds,tie_rule)
-                VALUES (?,?,?,?,?,?,?,?)', [$teacherId, $classes[0], $subject, textField('title', 150),
+                VALUES (?,?,?,?,?,?,?,?)', [$teacherId, $classes[0], $subject, trim($title),
                 quizInt('teams', 2, 20), quizChoice('distribution', ['random','balanced','manual']),
                 quizInt('seconds', 1, 3600), quizChoice('tie_rule', ['leaders','single'])]);
             $id = (int) db()->lastInsertId();

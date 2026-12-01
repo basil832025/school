@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
 $code = quizCode($_GET['code'] ?? null);
+$action = 'load';
 try {
     if (!$code) {
         throw new DomainException('Перевірте код кімнати.');
@@ -10,7 +11,8 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         quizCheckCsrf();
         session_write_close();
-        quizLiveAction($code, $staff, $account, textField('action', 40));
+        $action = textField('action', 40);
+        quizLiveAction($code, $staff, $account, $action);
         echo '{"ok":true}';
     } else {
         session_write_close();
@@ -22,8 +24,12 @@ try {
     }
     echo json_encode(['error' => $error->getMessage()], JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
-    error_log((string) $error);
     http_response_code(500);
-    echo '{"error":"Не вдалося завантажити стан вікторини."}';
+    if ($staff) {
+        echo json_encode(['error' => quizTeacherError($error, $action)], JSON_THROW_ON_ERROR);
+    } else {
+        error_log((string) $error);
+        echo '{"error":"Не вдалося завантажити стан вікторини."}';
+    }
 }
 exit;

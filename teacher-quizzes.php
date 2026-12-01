@@ -24,6 +24,7 @@ $viewGame = filter_input(INPUT_GET, 'game', FILTER_VALIDATE_INT) ?: 0;
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $uploads = [];
+    $action = '';
     try {
         quizCheckCsrf();
         $action = textField('action', 40);
@@ -33,23 +34,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach ($uploads as $file) {
             @unlink($file);
         }
-        if ($problem instanceof DomainException) {
-            $error = $problem->getMessage();
-        } else {
-            error_log((string) $problem);
-            $error = 'Не вдалося зберегти вікторину.';
-        }
+        $error = quizTeacherError($problem, $action);
     }
 }
 
-$draft = $id ? query('SELECT * FROM quizzes WHERE id=? AND teacher_id=?', [$id, $account['id']])->fetch() : null;
-$games = $draft ? query('SELECT id,code,status FROM quiz_games WHERE quiz_id=? ORDER BY id DESC', [$id])->fetchAll() : [];
-$latestGame = $games[0] ?? null;
-$game = (array_column($games, null, 'id')[$viewGame] ?? null) ?? $latestGame;
-$assigned = $draft ? query('SELECT class_id FROM quiz_classes WHERE quiz_id=?', [$id])->fetchAll(PDO::FETCH_COLUMN) : [];
-$classes = query('SELECT * FROM classes ORDER BY grade,section')->fetchAll();
-$list = !$id ? query('SELECT q.id,q.title,(SELECT status FROM quiz_games g WHERE g.quiz_id=q.id ORDER BY g.id DESC LIMIT 1) AS status FROM quizzes q
-    WHERE q.teacher_id=? ORDER BY q.id DESC', [$account['id']])->fetchAll() : [];
+$loadError = '';
+try {
+    $draft = $id ? query('SELECT * FROM quizzes WHERE id=? AND teacher_id=?', [$id, $account['id']])->fetch() : null;
+    $games = $draft ? query('SELECT id,code,status FROM quiz_games WHERE quiz_id=? ORDER BY id DESC', [$id])->fetchAll() : [];
+    $latestGame = $games[0] ?? null;
+    $game = (array_column($games, null, 'id')[$viewGame] ?? null) ?? $latestGame;
+    $assigned = $draft ? query('SELECT class_id FROM quiz_classes WHERE quiz_id=?', [$id])->fetchAll(PDO::FETCH_COLUMN) : [];
+    $questions = $draft && !$game ? query('SELECT * FROM quiz_questions WHERE quiz_id=? ORDER BY id', [$id])->fetchAll() : [];
+    $classes = query('SELECT * FROM classes ORDER BY grade,section')->fetchAll();
+    $subjects = !$id ? query('SELECT * FROM subjects ORDER BY name')->fetchAll() : [];
+    $list = !$id ? query('SELECT q.id,q.title,(SELECT status FROM quiz_games g WHERE g.quiz_id=q.id ORDER BY g.id DESC LIMIT 1) AS status FROM quizzes q
+        WHERE q.teacher_id=? ORDER BY q.id DESC', [$account['id']])->fetchAll() : [];
+} catch (PDOException $problem) {
+    http_response_code(503);
+    $loadError = quizTeacherError($problem, 'load');
+    $draft = null;
+}
 $statuses = [null => 'Чернетка', 'lobby' => 'Кімната відкрита', 'playing' => 'Триває', 'finished' => 'Завершено'];
 
 function quizClassChoices(array $classes, array $selected): void
@@ -71,7 +76,7 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
 ?>
 <link rel="stylesheet" href="assets/quiz.css">
 <main class="quiz-shell">
-<?php if ($error): ?><p class="quiz-error" role="alert"><?= e($error) ?></p><?php endif ?>
+<?php if ($error || $loadError): ?><p class="quiz-error" role="alert"><?= e($error ?: $loadError) ?></p><?php endif ?>
 <?php if ($draft): ?>
     <a href="teacher-quizzes.php">Усі вікторини</a>
     <h1><?= e($draft['title']) ?></h1>
@@ -107,7 +112,6 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
 <?php elseif ($draft): ?>
     <p>Команд: <?= e($draft['team_count']) ?> · Час на відповідь: <?= e($draft['seconds']) ?> с</p>
     <?php
-    $questions = query('SELECT * FROM quiz_questions WHERE quiz_id=? ORDER BY id', [$id])->fetchAll();
     foreach ([...$questions, null] as $index => $question):
     ?>
         <details class="quiz-panel" <?= $question ? '' : 'open' ?>>
@@ -134,6 +138,8 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
             <button name="action" value="open">Відкрити кімнату</button>
         </form>
     <?php endif ?>
+<?php elseif ($loadError): ?>
+    <h1>Вікторини</h1>
 <?php elseif ($id): ?>
     <h1>Вікторина недоступна</h1><a href="teacher-quizzes.php">Усі вікторини</a>
 <?php else: ?>
@@ -151,13 +157,13 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
             <label>Назва<input name="title" required maxlength="150" value="<?= e($_POST['title'] ?? '') ?>"></label>
             <?php quizClassChoices($classes, $submittedClasses); ?>
             <label>Предмет<select name="subject_id" required><option value="">Оберіть предмет</option>
-                <?php foreach (query('SELECT * FROM subjects ORDER BY name') as $subject): ?>
-                    <option value="<?= e($subject['id']) ?>"><?= e($subject['name']) ?></option>
+                <?php foreach ($subjects as $subject): ?>
+                    <option value="<?= e($subject['id']) ?>" <?= e($_POST['subject_id'] ?? '') === (string) $subject['id'] ? 'selected' : '' ?>><?= e($subject['name']) ?></option>
                 <?php endforeach ?>
             </select></label>
-            <label>Кількість команд<input name="teams" type="number" min="2" max="20" required value="2"></label>
+            <label>Кількість команд<input name="teams" type="number" min="2" max="20" required value="<?= e($_POST['teams'] ?? 2) ?>"></label>
             <label>Розподіл<select name="distribution"><option value="random">Випадковий</option><option value="balanced">За оцінками</option><option value="manual">Вручну</option></select></label>
-            <label>Час на відповідь, секунд<input name="seconds" type="number" min="1" max="3600" required value="30"></label>
+            <label>Час на відповідь, секунд<input name="seconds" type="number" min="1" max="3600" required value="<?= e($_POST['seconds'] ?? 30) ?>"></label>
             <label>Правило нічиєї<select name="tie_rule"><option value="leaders">Бал кожному лідеру</option><option value="single">Бал лише за одноосібну перемогу</option></select></label>
             <div><button name="action" value="create">Створити вікторину</button></div>
         </form>
