@@ -18,7 +18,7 @@ if (isset($_GET['live'])) {
     require __DIR__ . '/app/quiz_endpoint.php';
 }
 $code = quizCode($_GET['code'] ?? null);
-$error = isset($_GET['code']) && !$code ? 'Введіть код із восьми символів.' : '';
+$error = isset($_GET['code']) && !$code ? 'Введіть чотиризначний код кімнати.' : '';
 $member = false;
 $game = null;
 if ($code && $account) {
@@ -50,7 +50,7 @@ pageStart('Вікторини', 'Вікторини', empty($_SESSION['telegram_
     <?php endif ?>
     <?php if (!$code || ($account && !$game)): ?>
         <form method="get" class="quiz-panel quiz-form">
-            <label>Код кімнати<input name="code" required maxlength="8" pattern="[A-Fa-f0-9]{8}" autocomplete="off"></label>
+            <label>Код кімнати<input name="code" required maxlength="8" pattern="[0-9]{4}|[A-Fa-f0-9]{8}" inputmode="numeric" autocomplete="off" placeholder="Наприклад, 4826"></label>
             <div><button>Знайти кімнату</button></div>
         </form>
     <?php elseif (!$account): ?>

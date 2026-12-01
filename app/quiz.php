@@ -3,7 +3,8 @@ declare(strict_types=1);
 
 function quizCode(mixed $code): ?string
 {
-    return is_string($code) && preg_match('/^[A-Fa-f0-9]{8}$/D', trim($code)) ? strtoupper(trim($code)) : null;
+    return is_string($code) && preg_match('/^(?:[0-9]{4}|[A-Fa-f0-9]{8})$/D', trim($code))
+        ? strtoupper(trim($code)) : null;
 }
 
 function quizCheckCsrf(): void
@@ -146,8 +147,7 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
             if (!query('SELECT id FROM quiz_questions WHERE quiz_id = ? LIMIT 1', [$id])->fetchColumn()) {
                 throw new DomainException('Додайте щонайменше одне запитання.');
             }
-            query('INSERT INTO quiz_games (quiz_id,code) VALUES (?,?)', [$id, strtoupper(bin2hex(random_bytes(4)))]);
-            $game = (int) db()->lastInsertId();
+            $game = quizCreateRoom($id);
             for ($team = 1; $team <= $quiz['team_count']; $team++) {
                 query('INSERT INTO quiz_teams (game_id,number) VALUES (?,?)', [$game, $team]);
             }
@@ -191,6 +191,30 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
         }
         return $id;
     });
+}
+
+function quizCreateRoom(int $quizId): int
+{
+    $used = query('SELECT code FROM quiz_games WHERE CHAR_LENGTH(code)=4')->fetchAll(PDO::FETCH_COLUMN);
+    $available = array_diff(range(1000, 9999), $used);
+    if (!$available) {
+        throw new DomainException('Усі чотиризначні коди кімнат уже використано.');
+    }
+    while ($available) {
+        $index = array_rand($available);
+        try {
+            query('INSERT INTO quiz_games (quiz_id,code) VALUES (?,?)', [$quizId, (string) $available[$index]]);
+            return (int) db()->lastInsertId();
+        } catch (PDOException $error) {
+            // Another teacher may have just opened a room with the same code.
+            if ((int) ($error->errorInfo[1] ?? 0) !== 1062
+                || !preg_match("/for key '(?:[a-z_]+\\.)?code'$/i", $error->errorInfo[2] ?? '')) {
+                throw $error;
+            }
+            unset($available[$index]);
+        }
+    }
+    throw new DomainException('Усі чотиризначні коди кімнат уже використано.');
 }
 
 function quizFormAnswers(mixed $rows, mixed $marked): array
