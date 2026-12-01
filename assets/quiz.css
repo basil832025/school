@@ -1,5 +1,8 @@
 .quiz-shell { width: min(100% - 2rem, 72rem); margin: 2rem auto 4rem; }
 .quiz-shell h1 { overflow-wrap: anywhere; }
+.quiz-list-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; }
+.quiz-list-heading h2 { margin: 0; }
+.quiz-shell .teacher-tests-table td:last-child a + a { margin-left: .6rem; }
 .quiz-panel { margin-block: 1rem; padding: clamp(1rem, 3vw, 1.75rem); background: white; border: 1px solid #dce4ed; border-radius: 12px; }
 .quiz-panel h2:first-child { margin-top: 0; }
 .quiz-panel summary { cursor: pointer; font-weight: 700; overflow-wrap: anywhere; }

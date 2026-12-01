@@ -300,6 +300,55 @@ function quizCanJoin(array $game, array $student): bool
             [$game['quiz_id'], $student['class_id']])->fetchColumn();
 }
 
+function quizTeacherList(int $teacherId, int $class, int $subject, string $status, string $sort): array
+{
+    $conditions = ['q.teacher_id=?'];
+    $params = [$teacherId];
+    if ($class > 0) {
+        $conditions[] = 'EXISTS (SELECT 1 FROM quiz_classes access WHERE access.quiz_id=q.id AND access.class_id=?)';
+        $params[] = $class;
+    }
+    if ($subject > 0) {
+        $conditions[] = 'q.subject_id=?';
+        $params[] = $subject;
+    }
+    if ($status === 'draft') {
+        $conditions[] = 'g.id IS NULL';
+    } elseif ($status !== '') {
+        $conditions[] = 'g.status=?';
+        $params[] = $status;
+    }
+    $order = match ($sort) {
+        'oldest' => 'q.id ASC',
+        'title_asc' => 'q.title ASC',
+        'title_desc' => 'q.title DESC',
+        'class_asc' => 'class_sort IS NULL, class_sort ASC',
+        'class_desc' => 'class_sort IS NULL, class_sort DESC',
+        'subject_asc' => 's.name ASC',
+        'subject_desc' => 's.name DESC',
+        'questions_asc' => 'question_count ASC',
+        'questions_desc' => 'question_count DESC',
+        'status_asc' => 'status ASC',
+        'status_desc' => 'status DESC',
+        'games_asc' => 'game_count ASC',
+        'games_desc' => 'game_count DESC',
+        'last' => 'g.id DESC',
+        default => 'q.id DESC',
+    };
+    return query("SELECT q.id,q.title,s.name AS subject_name,COALESCE(g.status,'draft') AS status,
+        (SELECT GROUP_CONCAT(CONCAT(c.grade,IF(c.section='', '', CONCAT('-',c.section)))
+            ORDER BY c.grade,c.section SEPARATOR ', ')
+            FROM quiz_classes qc JOIN classes c ON c.id=qc.class_id WHERE qc.quiz_id=q.id) AS class_names,
+        (SELECT MIN(CONCAT(LPAD(c.grade,3,'0'),c.section))
+            FROM quiz_classes qc JOIN classes c ON c.id=qc.class_id WHERE qc.quiz_id=q.id) AS class_sort,
+        (SELECT COUNT(*) FROM quiz_questions question WHERE question.quiz_id=q.id) AS question_count,
+        (SELECT COUNT(*) FROM quiz_games played WHERE played.quiz_id=q.id) AS game_count,
+        (SELECT MAX(finished.id) FROM quiz_games finished WHERE finished.quiz_id=q.id AND finished.status='finished') AS finished_game_id
+        FROM quizzes q JOIN subjects s ON s.id=q.subject_id
+        LEFT JOIN quiz_games g ON g.id=(SELECT MAX(latest.id) FROM quiz_games latest WHERE latest.quiz_id=q.id)
+        WHERE " . implode(' AND ', $conditions) . " ORDER BY $order,q.id DESC", $params)->fetchAll();
+}
+
 function quizUpload(string $field, array &$uploadedPaths): ?string
 {
     $file = $_FILES[$field] ?? [];

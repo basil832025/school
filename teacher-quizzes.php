@@ -21,6 +21,19 @@ if (isset($_GET['live'])) {
 }
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT) ?: 0;
 $viewGame = filter_input(INPUT_GET, 'game', FILTER_VALIDATE_INT) ?: 0;
+$newQuiz = !$id && (($_GET['new'] ?? '') === '1' || ($_POST['action'] ?? '') === 'create');
+$statuses = ['draft' => 'Чернетка', 'lobby' => 'Кімната відкрита', 'playing' => 'Триває', 'finished' => 'Завершено'];
+$listColumns = ['title' => 'Назва', 'class' => 'Класи', 'subject' => 'Предмет', 'questions' => 'Запитань',
+    'status' => 'Стан', 'games' => 'Ігор'];
+$sortOptions = ['newest' => 'Спочатку нові', 'oldest' => 'Спочатку старі', 'last' => 'За останньою відкритою кімнатою'];
+foreach ($listColumns as $key => $label) {
+    $sortOptions[$key . '_asc'] = $label . ' ↑';
+    $sortOptions[$key . '_desc'] = $label . ' ↓';
+}
+$filterClass = max(0, filter_input(INPUT_GET, 'class', FILTER_VALIDATE_INT) ?: 0);
+$filterSubject = max(0, filter_input(INPUT_GET, 'subject', FILTER_VALIDATE_INT) ?: 0);
+$filterStatus = is_string($_GET['status'] ?? null) && isset($statuses[$_GET['status']]) ? $_GET['status'] : '';
+$sort = is_string($_GET['sort'] ?? null) && isset($sortOptions[$_GET['sort']]) ? $_GET['sort'] : 'newest';
 $error = '';
 $notice = $_SESSION['quiz_notice'] ?? '';
 unset($_SESSION['quiz_notice']);
@@ -58,14 +71,12 @@ try {
     $questions = $draft && !$game ? query('SELECT * FROM quiz_questions WHERE quiz_id=? ORDER BY id', [$id])->fetchAll() : [];
     $classes = query('SELECT * FROM classes ORDER BY grade,section')->fetchAll();
     $subjects = (!$id || $draft) ? query('SELECT * FROM subjects ORDER BY name')->fetchAll() : [];
-    $list = !$id ? query('SELECT q.id,q.title,(SELECT status FROM quiz_games g WHERE g.quiz_id=q.id ORDER BY g.id DESC LIMIT 1) AS status FROM quizzes q
-        WHERE q.teacher_id=? ORDER BY q.id DESC', [$account['id']])->fetchAll() : [];
+    $list = !$id && !$newQuiz ? quizTeacherList((int) $account['id'], $filterClass, $filterSubject, $filterStatus, $sort) : [];
 } catch (PDOException $problem) {
     http_response_code(503);
     $loadError = quizTeacherError($problem, 'load');
     $draft = null;
 }
-$statuses = [null => 'Чернетка', 'lobby' => 'Кімната відкрита', 'playing' => 'Триває', 'finished' => 'Завершено'];
 
 function quizClassChoices(array $classes, array $selected): void
 {
@@ -251,22 +262,87 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
     <h1>Вікторини</h1>
 <?php elseif ($id): ?>
     <h1>Вікторина недоступна</h1><a href="teacher-quizzes.php">Усі вікторини</a>
-<?php else: ?>
-    <h1>Вікторини</h1>
-    <?php if ($list): ?>
-        <ul class="quiz-panel"><?php foreach ($list as $item): ?>
-            <li><a href="?id=<?= e($item['id']) ?>"><?= e($item['title']) ?></a>
-                · <?= e($statuses[$item['status']]) ?></li>
-        <?php endforeach ?></ul>
-    <?php endif ?>
+<?php elseif ($newQuiz): ?>
+    <a href="teacher-quizzes.php">Усі вікторини</a>
+    <h1>Нова вікторина</h1>
     <section class="quiz-panel">
-        <h2>Нова вікторина</h2>
         <form method="post" class="quiz-form">
             <?= csrf() ?>
             <?php quizSettingsFields($subjects, $_POST); ?>
             <?php quizClassChoices($classes, $submittedClasses); ?>
             <div><button name="action" value="create">Створити вікторину</button></div>
         </form>
+    </section>
+<?php else: ?>
+    <h1>Вікторини</h1>
+    <section class="panel question-editor">
+        <div class="quiz-list-heading">
+            <h2>Мої вікторини <span class="badge"><?= count($list) ?></span></h2>
+            <a class="quiz-link" href="?new=1">Нова вікторина</a>
+        </div>
+        <form method="get" action="teacher-quizzes.php" class="teacher-test-filters">
+            <label>Клас<select name="class"><option value="0">Усі класи</option>
+                <?php foreach ($classes as $class): ?>
+                    <option value="<?= e($class['id']) ?>" <?= $filterClass === (int) $class['id'] ? 'selected' : '' ?>><?= e(className($class)) ?></option>
+                <?php endforeach ?>
+            </select></label>
+            <label>Предмет<select name="subject"><option value="0">Усі предмети</option>
+                <?php foreach ($subjects as $subject): ?>
+                    <option value="<?= e($subject['id']) ?>" <?= $filterSubject === (int) $subject['id'] ? 'selected' : '' ?>><?= e($subject['name']) ?></option>
+                <?php endforeach ?>
+            </select></label>
+            <label>Стан<select name="status"><option value="">Усі стани</option>
+                <?php foreach ($statuses as $value => $label): ?>
+                    <option value="<?= e($value) ?>" <?= $filterStatus === $value ? 'selected' : '' ?>><?= e($label) ?></option>
+                <?php endforeach ?>
+            </select></label>
+            <label>Сортування<select name="sort">
+                <?php foreach ($sortOptions as $value => $label): ?>
+                    <option value="<?= e($value) ?>" <?= $sort === $value ? 'selected' : '' ?>><?= e($label) ?></option>
+                <?php endforeach ?>
+            </select></label>
+            <button>Показати</button><a class="import-template" href="teacher-quizzes.php">Скинути</a>
+        </form>
+        <?php if ($list): ?>
+            <div class="results-scroll" tabindex="0" aria-label="Таблиця вікторин">
+                <table class="results-table teacher-tests-table">
+                    <thead><tr>
+                    <?php foreach ($listColumns as $key => $label):
+                        $ascending = $sort === $key . '_asc';
+                        $descending = $sort === $key . '_desc';
+                        $url = '?' . http_build_query(['class' => $filterClass, 'subject' => $filterSubject,
+                            'status' => $filterStatus, 'sort' => $key . ($ascending ? '_desc' : '_asc')]);
+                    ?>
+                        <th scope="col" <?= $ascending ? 'aria-sort="ascending"' : ($descending ? 'aria-sort="descending"' : '') ?>>
+                            <a class="result-sort" href="<?= e($url) ?>"><?= e($label) ?><span aria-hidden="true"><?= $ascending ? '↑' : ($descending ? '↓' : '↕') ?></span></a>
+                        </th>
+                    <?php endforeach ?>
+                    <th scope="col">Дії</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($list as $item): ?>
+                        <tr>
+                            <th scope="row"><a href="?id=<?= e($item['id']) ?>"><?= e($item['title']) ?></a></th>
+                            <td><?= e($item['class_names'] ?? '—') ?></td>
+                            <td><?= e($item['subject_name']) ?></td>
+                            <td><?= e($item['question_count']) ?></td>
+                            <td><span class="badge"><?= e($statuses[$item['status']]) ?></span></td>
+                            <td><?= e($item['game_count']) ?></td>
+                            <td>
+                                <?php if ($item['status'] !== 'finished'): ?>
+                                    <a href="?id=<?= e($item['id']) ?>"><?= $item['status'] === 'draft' ? 'Редагувати' : 'Кімната' ?></a>
+                                <?php endif ?>
+                                <?php if ($item['finished_game_id']): ?>
+                                    <a href="?id=<?= e($item['id']) ?>&amp;game=<?= e($item['finished_game_id']) ?>">Результати</a>
+                                <?php endif ?>
+                            </td>
+                        </tr>
+                    <?php endforeach ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php else: ?>
+            <p><?= $filterClass || $filterSubject || $filterStatus !== '' ? 'За вибраними фільтрами вікторин немає.' : 'Вікторин ще немає.' ?></p>
+        <?php endif ?>
     </section>
 <?php endif ?>
 </main>
