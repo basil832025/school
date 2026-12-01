@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Зразок для ШІ.
+     На основі наданої теми створи нові запитання українською та поверни лише готовий XML без Markdown.
+     Збережи кореневий елемент quiz_questions. Файл має бути в UTF-8, без DTD, до 1 МБ.
+     Додай від 1 до 200 запитань. Для кожного потрібні prompt і 2–12 текстових option.
+     Для single має бути рівно один correct="1", для multiple — щонайменше два.
+     Решту варіантів познач correct="0". Усі варіанти пиши в один рядок кожен.
+     explanation необов'язковий. Це пояснення, яке учні побачать після відкриття відповіді.
+     image_url можна додати до question, explanation або обох. Використовуй прямі HTTPS-посилання.
+     Якщо відповідного зображення немає, пропусти image_url. Амперсанд у тексті чи URL записуй як &amp;.
+     Зображення окремих варіантів, бали за запитання та письмові відповіді у форматі вікторини відсутні. -->
+<quiz_questions>
+    <question type="single">
+        <prompt>Яка планета найближча до Сонця?</prompt>
+        <option correct="0">Венера</option>
+        <option correct="1">Меркурій</option>
+        <option correct="0">Марс</option>
+    </question>
+    <question type="multiple">
+        <prompt>Які з перелічених чисел є простими?</prompt>
+        <option correct="1">2</option>
+        <option correct="0">9</option>
+        <option correct="1">11</option>
+        <option correct="0">15</option>
+        <explanation>Просте число має рівно два додатні дільники. Числа 9 і 15 діляться на 3.</explanation>
+    </question>
+    <question type="single"
+              image_url="https://upload.wikimedia.org/wikipedia/commons/0/02/SVG_logo.svg">
+        <prompt>Який формат векторної графіки позначено на зображенні?</prompt>
+        <option correct="0">PNG</option>
+        <option correct="0">JPEG</option>
+        <option correct="1">SVG</option>
+        <explanation>SVG зберігає графіку як опис фігур, тому її можна масштабувати без втрати чіткості контурів.</explanation>
+    </question>
+    <question type="single">
+        <prompt>Який із цих растрових форматів підтримує прозорість?</prompt>
+        <option correct="0">JPEG</option>
+        <option correct="1">PNG</option>
+        <explanation image_url="https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png">PNG підтримує альфа-канал, який задає прозорість пікселів. На зображенні показано приклад напівпрозорості.</explanation>
+    </question>
+</quiz_questions>

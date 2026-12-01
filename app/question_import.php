@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-function readQuestionImport(): array
+function uploadedQuestionXml(string $root): DOMElement
 {
     $file = $_FILES['questions_xml'] ?? [];
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
@@ -10,11 +10,16 @@ function readQuestionImport(): array
     }
     $document = new DOMDocument();
     if (!@$document->load($file['tmp_name'], LIBXML_NONET) || $document->doctype
-        || $document->documentElement?->tagName !== 'questions') {
-        throw new DomainException('Файл має бути коректним XML із кореневим елементом <questions> і без DTD.');
+        || $document->documentElement?->tagName !== $root) {
+        throw new DomainException('Файл має бути коректним XML із кореневим елементом <' . $root . '> і без DTD.');
     }
+    return $document->documentElement;
+}
+
+function readQuestionImport(): array
+{
     $questions = [];
-    foreach ($document->documentElement->childNodes as $node) {
+    foreach (uploadedQuestionXml('questions')->childNodes as $node) {
         if (!$node instanceof DOMElement) {
             continue;
         }

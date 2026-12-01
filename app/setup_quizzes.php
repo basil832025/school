@@ -8,23 +8,60 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/bootstrap.php';
 
-$path = dirname(__DIR__) . '/database/quizzes.sql';
-foreach (explode(';', file_get_contents($path)) as $statement) {
-    if (trim($statement) !== '') {
-        db()->exec($statement);
+$checkOnly = ($argv[1] ?? '') === '--check';
+if (!$checkOnly) {
+    $path = dirname(__DIR__) . '/database/quizzes.sql';
+    foreach (explode(';', file_get_contents($path)) as $statement) {
+        if (trim($statement) !== '') {
+            db()->exec($statement);
+        }
     }
+
+    // Existing installations used a unique quiz_id, allowing only one room per quiz.
+    $legacyIndex = query("SELECT INDEX_NAME FROM information_schema.STATISTICS
+        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quiz_games' AND COLUMN_NAME='quiz_id' AND NON_UNIQUE=0")->fetchColumn();
+    if ($legacyIndex !== false) {
+        if (!query("SELECT 1 FROM information_schema.STATISTICS
+            WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quiz_games' AND INDEX_NAME='quiz_games_quiz_id'")->fetchColumn()) {
+            db()->exec('ALTER TABLE quiz_games ADD INDEX quiz_games_quiz_id (quiz_id)');
+        }
+        db()->exec('ALTER TABLE quiz_games DROP INDEX `' . str_replace('`', '``', $legacyIndex) . '`');
+    }
+    db()->exec('INSERT IGNORE INTO quiz_classes (quiz_id,class_id) SELECT id,class_id FROM quizzes');
 }
 
-// Existing installations used a unique quiz_id, allowing only one room per quiz.
-$legacyIndex = query("SELECT INDEX_NAME FROM information_schema.STATISTICS
-    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quiz_games' AND COLUMN_NAME='quiz_id' AND NON_UNIQUE=0")->fetchColumn();
-if ($legacyIndex !== false) {
-    if (!query("SELECT 1 FROM information_schema.STATISTICS
-        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quiz_games' AND INDEX_NAME='quiz_games_quiz_id'")->fetchColumn()) {
-        db()->exec('ALTER TABLE quiz_games ADD INDEX quiz_games_quiz_id (quiz_id)');
-    }
-    db()->exec('ALTER TABLE quiz_games DROP INDEX `' . str_replace('`', '``', $legacyIndex) . '`');
+$required = [
+    'quizzes' => 'id teacher_id class_id subject_id title team_count distribution seconds tie_rule',
+    'quiz_classes' => 'quiz_id class_id',
+    'quiz_questions' => 'id quiz_id prompt options correct image_url explanation explanation_image_url',
+    'quiz_games' => 'id quiz_id code status',
+    'quiz_teams' => 'game_id number',
+    'quiz_players' => 'game_id student_id name team ready',
+    'quiz_rounds' => 'id game_id question_id deadline status points',
+    'quiz_round_players' => 'round_id student_id name team answer correct',
+    'classes' => 'id',
+    'subjects' => 'id',
+];
+$columns = query('SELECT TABLE_NAME,COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()')->fetchAll();
+$actual = [];
+foreach ($columns as $column) {
+    $actual[$column['TABLE_NAME']][] = $column['COLUMN_NAME'];
 }
-db()->exec('INSERT IGNORE INTO quiz_classes (quiz_id,class_id) SELECT id,class_id FROM quizzes');
+
+fwrite(STDOUT, 'Database: ' . query('SELECT DATABASE()')->fetchColumn() . PHP_EOL);
+$problems = [];
+foreach ($required as $table => $fields) {
+    if (!isset($actual[$table])) {
+        $problems[] = 'Missing table: ' . $table;
+        continue;
+    }
+    foreach (array_diff(explode(' ', $fields), $actual[$table]) as $field) {
+        $problems[] = 'Missing column: ' . $table . '.' . $field;
+    }
+}
+if ($problems) {
+    fwrite(STDERR, implode(PHP_EOL, $problems) . PHP_EOL);
+    exit(1);
+}
 
 fwrite(STDOUT, "Quiz tables are ready.\n");

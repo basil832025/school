@@ -26,6 +26,7 @@ function quizTeacherError(Throwable $error, string $action): string
         'create' => 'Не вдалося створити вікторину.',
         'save_classes' => 'Не вдалося зберегти призначені класи.',
         'save_question' => 'Не вдалося зберегти запитання.',
+        'import_questions' => 'Не вдалося імпортувати запитання.',
         'delete_question' => 'Не вдалося видалити запитання.',
         'open' => 'Не вдалося відкрити кімнату.',
         'next' => 'Не вдалося почати тур.',
@@ -35,8 +36,16 @@ function quizTeacherError(Throwable $error, string $action): string
         default => 'Не вдалося виконати дію у вікторині.',
     };
     $databaseCode = $error instanceof PDOException ? (int) ($error->errorInfo[1] ?? 0) : 0;
+    $databaseMessage = $error instanceof PDOException ? (string) ($error->errorInfo[2] ?? '') : '';
     $reason = match ($databaseCode) {
-        1054, 1146 => 'На сервері відсутні потрібні таблиці або поля. Попросіть адміністратора виконати php app/setup_quizzes.php після оновлення сайту.',
+        1054 => (preg_match("/Unknown column '(?:[a-z0-9_]+\\.)*([a-z0-9_]+)'/i", $databaseMessage, $match)
+            ? 'База даних не знаходить поле ' . $match[1] . '.'
+            : 'База даних не знаходить потрібне поле.')
+            . ' Попросіть адміністратора перевірити структуру командою php app/setup_quizzes.php --check.',
+        1146 => (preg_match("/Table '(?:[a-z0-9_]+\\.)*(quiz[a-z0-9_]*)' doesn't exist/i", $databaseMessage, $match)
+            ? 'База даних не знаходить таблицю ' . $match[1] . '.'
+            : 'База даних не знаходить потрібну таблицю.')
+            . ' Попросіть адміністратора перевірити структуру командою php app/setup_quizzes.php --check.',
         1044, 1045, 1142, 1143 => 'База даних відхилила доступ. Попросіть адміністратора перевірити права підключення і запису.',
         1205, 1213 => 'Одночасне оновлення заблокувало цю дію. Повторіть спробу.',
         1040, 2002, 2003, 2006, 2013 => 'Зв’язок із базою даних перервався. Оновіть сторінку й перевірте стан вікторини перед повторною спробою.',
@@ -147,6 +156,14 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
         if ($lastGame) {
             throw new DomainException('Запитання зафіксовано після відкриття першої кімнати.');
         }
+        if ($action === 'import_questions') {
+            require_once __DIR__ . '/question_import.php';
+            require_once __DIR__ . '/quiz_import.php';
+            foreach (quizImportQuestions(uploadedQuestionXml('quiz_questions')) as $values) {
+                quizInsertQuestion($id, $values);
+            }
+            return $id;
+        }
         if ($action === 'delete_question') {
             query('DELETE FROM quiz_questions WHERE id = ? AND quiz_id = ?', [quizInt('question_id', 1, PHP_INT_MAX), $id]);
             return $id;
@@ -180,11 +197,16 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
             query('UPDATE quiz_questions SET prompt=?,options=?,correct=?,image_url=?,explanation=?,explanation_image_url=?
                 WHERE id=? AND quiz_id=?', [...$values, $question, $id]);
         } else {
-            query('INSERT INTO quiz_questions (prompt,options,correct,image_url,explanation,explanation_image_url,quiz_id)
-                VALUES (?,?,?,?,?,?,?)', [...$values, $id]);
+            quizInsertQuestion($id, $values);
         }
         return $id;
     });
+}
+
+function quizInsertQuestion(int $quiz, array $values): void
+{
+    query('INSERT INTO quiz_questions (prompt,options,correct,image_url,explanation,explanation_image_url,quiz_id)
+        VALUES (?,?,?,?,?,?,?)', [...$values, $quiz]);
 }
 
 function quizSaveClasses(int $quiz, array $classes): void

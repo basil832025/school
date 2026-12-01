@@ -22,6 +22,8 @@ if (isset($_GET['live'])) {
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT) ?: 0;
 $viewGame = filter_input(INPUT_GET, 'game', FILTER_VALIDATE_INT) ?: 0;
 $error = '';
+$notice = $_SESSION['quiz_notice'] ?? '';
+unset($_SESSION['quiz_notice']);
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $uploads = [];
     $action = '';
@@ -29,6 +31,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         quizCheckCsrf();
         $action = textField('action', 40);
         $id = quizDraftAction($action, (int) $account['id'], $uploads);
+        if ($action === 'import_questions') {
+            $_SESSION['quiz_notice'] = 'Запитання з XML додано до вікторини.';
+        }
         redirect('teacher-quizzes.php?id=' . $id . ($action === 'save_classes' && $viewGame ? '&game=' . $viewGame : ''));
     } catch (Throwable $problem) {
         foreach ($uploads as $file) {
@@ -77,6 +82,7 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
 <link rel="stylesheet" href="assets/quiz.css">
 <main class="quiz-shell">
 <?php if ($error || $loadError): ?><p class="quiz-error" role="alert"><?= e($error ?: $loadError) ?></p><?php endif ?>
+<?php if ($notice): ?><p class="quiz-panel" role="status"><?= e($notice) ?></p><?php endif ?>
 <?php if ($draft): ?>
     <a href="teacher-quizzes.php">Усі вікторини</a>
     <h1><?= e($draft['title']) ?></h1>
@@ -111,6 +117,16 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
     <?php $code = $game['code']; require __DIR__ . '/app/quiz_live_view.php'; ?>
 <?php elseif ($draft): ?>
     <p>Команд: <?= e($draft['team_count']) ?> · Час на відповідь: <?= e($draft['seconds']) ?> с</p>
+    <section class="quiz-panel" id="quiz-import">
+        <h2>Імпорт запитань з XML</h2>
+        <p>Надішліть шаблон ШІ разом із темою вікторини, а отриманий XML завантажте сюди. До 200 запитань і 1 МБ на файл.</p>
+        <p><a class="import-template" href="assets/quiz-questions-template.xml" download>Завантажити XML-шаблон вікторини</a></p>
+        <form method="post" enctype="multipart/form-data" class="quiz-form">
+            <?= csrf() ?><input type="hidden" name="quiz_id" value="<?= e($id) ?>">
+            <label>XML-файл<input type="file" name="questions_xml" accept=".xml,text/xml,application/xml" required></label>
+            <div><button name="action" value="import_questions">Додати запитання з XML</button></div>
+        </form>
+    </section>
     <?php
     foreach ([...$questions, null] as $index => $question):
     ?>
