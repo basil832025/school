@@ -33,6 +33,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id = quizDraftAction($action, (int) $account['id'], $uploads);
         if ($action === 'import_questions') {
             $_SESSION['quiz_notice'] = 'Запитання з XML додано до вікторини.';
+        } elseif ($action === 'replace_questions') {
+            $_SESSION['quiz_notice'] = 'Усі запитання вікторини замінено запитаннями з XML.';
         }
         redirect('teacher-quizzes.php?id=' . $id . ($action === 'save_classes' && $viewGame ? '&game=' . $viewGame : ''));
     } catch (Throwable $problem) {
@@ -125,6 +127,14 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
             <?= csrf() ?><input type="hidden" name="quiz_id" value="<?= e($id) ?>">
             <label>XML-файл<input type="file" name="questions_xml" accept=".xml,text/xml,application/xml" required></label>
             <div><button name="action" value="import_questions">Додати запитання з XML</button></div>
+            <?php if ($questions): ?>
+                <details <?= ($_POST['action'] ?? '') === 'replace_questions' ? 'open' : '' ?>>
+                    <summary>Замінити всі запитання</summary>
+                    <p class="hint">Після перевірки XML попередні запитання буде замінено. Налаштування вікторини збережуться.</p>
+                    <label class="quiz-inline-checkbox"><input type="checkbox" name="confirm_replace" value="1"> Підтверджую заміну всіх запитань</label>
+                    <button class="attempt-button-delete" name="action" value="replace_questions">Імпортувати із заміною</button>
+                </details>
+            <?php endif ?>
         </form>
     </section>
     <?php

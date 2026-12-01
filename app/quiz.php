@@ -32,6 +32,7 @@ function quizTeacherError(Throwable $error, string $action): string
         'save_classes' => 'Не вдалося зберегти призначені класи.',
         'save_question' => 'Не вдалося зберегти запитання.',
         'import_questions' => 'Не вдалося імпортувати запитання.',
+        'replace_questions' => 'Не вдалося замінити запитання.',
         'delete_question' => 'Не вдалося видалити запитання.',
         'open' => 'Не вдалося відкрити кімнату.',
         'next' => 'Не вдалося почати тур.',
@@ -162,10 +163,17 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
         if ($lastGame) {
             throw new DomainException('Запитання зафіксовано після відкриття першої кімнати.');
         }
-        if ($action === 'import_questions') {
+        if ($action === 'import_questions' || $action === 'replace_questions') {
+            if ($action === 'replace_questions' && ($_POST['confirm_replace'] ?? '') !== '1') {
+                throw new DomainException('Підтвердьте заміну всіх запитань вікторини.');
+            }
             require_once __DIR__ . '/question_import.php';
             require_once __DIR__ . '/quiz_import.php';
-            foreach (quizImportQuestions(uploadedQuestionXml('quiz_questions')) as $values) {
+            $questions = quizImportQuestions(uploadedQuestionXml('quiz_questions'));
+            if ($action === 'replace_questions') {
+                query('DELETE FROM quiz_questions WHERE quiz_id=?', [$id]);
+            }
+            foreach ($questions as $values) {
                 quizInsertQuestion($id, $values);
             }
             return $id;
