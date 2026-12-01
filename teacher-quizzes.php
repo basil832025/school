@@ -35,8 +35,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['quiz_notice'] = 'Запитання з XML додано до вікторини.';
         } elseif ($action === 'replace_questions') {
             $_SESSION['quiz_notice'] = 'Усі запитання вікторини замінено запитаннями з XML.';
+        } elseif ($action === 'save_settings') {
+            $_SESSION['quiz_notice'] = 'Налаштування вікторини збережено.';
         }
-        redirect('teacher-quizzes.php?id=' . $id . ($action === 'save_classes' && $viewGame ? '&game=' . $viewGame : ''));
+        redirect('teacher-quizzes.php?id=' . $id
+            . (in_array($action, ['save_classes', 'save_settings'], true) && $viewGame ? '&game=' . $viewGame : ''));
     } catch (Throwable $problem) {
         foreach ($uploads as $file) {
             @unlink($file);
@@ -54,7 +57,7 @@ try {
     $assigned = $draft ? query('SELECT class_id FROM quiz_classes WHERE quiz_id=?', [$id])->fetchAll(PDO::FETCH_COLUMN) : [];
     $questions = $draft && !$game ? query('SELECT * FROM quiz_questions WHERE quiz_id=? ORDER BY id', [$id])->fetchAll() : [];
     $classes = query('SELECT * FROM classes ORDER BY grade,section')->fetchAll();
-    $subjects = !$id ? query('SELECT * FROM subjects ORDER BY name')->fetchAll() : [];
+    $subjects = (!$id || $draft) ? query('SELECT * FROM subjects ORDER BY name')->fetchAll() : [];
     $list = !$id ? query('SELECT q.id,q.title,(SELECT status FROM quiz_games g WHERE g.quiz_id=q.id ORDER BY g.id DESC LIMIT 1) AS status FROM quizzes q
         WHERE q.teacher_id=? ORDER BY q.id DESC', [$account['id']])->fetchAll() : [];
 } catch (PDOException $problem) {
@@ -75,6 +78,31 @@ function quizClassChoices(array $classes, array $selected): void
     <?php endforeach ?>
     </div></fieldset>
     <?php
+}
+
+function quizSettingsFields(array $subjects, array $values): void
+{
+    ?>
+    <label>Назва<input name="title" required maxlength="150" value="<?= e($values['title'] ?? '') ?>"></label>
+    <label>Предмет<select name="subject_id" required><option value="">Оберіть предмет</option>
+        <?php foreach ($subjects as $subject): ?>
+            <option value="<?= e($subject['id']) ?>" <?= e($values['subject_id'] ?? '') === (string) $subject['id'] ? 'selected' : '' ?>>
+                <?= e($subject['name']) ?>
+            </option>
+        <?php endforeach ?>
+    </select></label>
+    <label>Кількість команд<input name="teams" type="number" min="2" max="20" required value="<?= e($values['teams'] ?? 2) ?>"></label>
+    <label>Час на відповідь, секунд<input name="seconds" type="number" min="1" max="3600" required value="<?= e($values['seconds'] ?? 30) ?>"></label>
+    <?php foreach ([
+        'distribution' => ['Розподіл', ['random' => 'Випадковий', 'balanced' => 'За оцінками', 'manual' => 'Вручну']],
+        'tie_rule' => ['Правило нічиєї', ['leaders' => 'Бал кожному лідеру', 'single' => 'Бал лише за одноосібну перемогу']],
+    ] as $field => [$label, $choices]): ?>
+        <label><?= e($label) ?><select name="<?= e($field) ?>">
+            <?php foreach ($choices as $value => $text): ?>
+                <option value="<?= e($value) ?>" <?= ($values[$field] ?? '') === $value ? 'selected' : '' ?>><?= e($text) ?></option>
+            <?php endforeach ?>
+        </select></label>
+    <?php endforeach;
 }
 
 $submittedClasses = is_array($_POST['classes'] ?? null) ? $_POST['classes'] : [];
@@ -99,6 +127,20 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
             <div><button name="action" value="save_classes">Зберегти класи</button></div>
         </form>
     </details>
+    <?php if (!$latestGame || $latestGame['status'] === 'finished' || $game['id'] === $latestGame['id']):
+        $settingsRetry = ($_POST['action'] ?? '') === 'save_settings';
+        $settings = $settingsRetry ? $_POST : ['teams' => $draft['team_count']] + $draft;
+    ?>
+        <details class="quiz-panel" id="quiz-settings" <?= !$latestGame || $settingsRetry ? 'open' : '' ?>
+            <?= $latestGame && $latestGame['status'] !== 'finished' ? 'hidden' : '' ?>>
+            <summary>Налаштування вікторини</summary>
+            <form method="post" class="quiz-form">
+                <?= csrf() ?><input type="hidden" name="quiz_id" value="<?= e($id) ?>">
+                <?php quizSettingsFields($subjects, $settings); ?>
+                <div><button name="action" value="save_settings">Зберегти налаштування</button></div>
+            </form>
+        </details>
+    <?php endif ?>
 <?php endif ?>
 <?php if ($draft && $game): ?>
     <?php if (count($games) > 1): ?>
@@ -118,7 +160,6 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
     <p>Код кімнати <strong class="quiz-code"><?= e($game['code']) ?></strong> · <a href="quiz.php?code=<?= e($game['code']) ?>">Посилання для учнів</a></p>
     <?php $code = $game['code']; require __DIR__ . '/app/quiz_live_view.php'; ?>
 <?php elseif ($draft): ?>
-    <p>Команд: <?= e($draft['team_count']) ?> · Час на відповідь: <?= e($draft['seconds']) ?> с</p>
     <section class="quiz-panel" id="quiz-import">
         <h2>Імпорт запитань з XML</h2>
         <p>Надішліть шаблон ШІ разом із темою вікторини, а отриманий XML завантажте сюди. До 200 запитань і 1 МБ на файл.</p>
@@ -222,17 +263,8 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
         <h2>Нова вікторина</h2>
         <form method="post" class="quiz-form">
             <?= csrf() ?>
-            <label>Назва<input name="title" required maxlength="150" value="<?= e($_POST['title'] ?? '') ?>"></label>
+            <?php quizSettingsFields($subjects, $_POST); ?>
             <?php quizClassChoices($classes, $submittedClasses); ?>
-            <label>Предмет<select name="subject_id" required><option value="">Оберіть предмет</option>
-                <?php foreach ($subjects as $subject): ?>
-                    <option value="<?= e($subject['id']) ?>" <?= e($_POST['subject_id'] ?? '') === (string) $subject['id'] ? 'selected' : '' ?>><?= e($subject['name']) ?></option>
-                <?php endforeach ?>
-            </select></label>
-            <label>Кількість команд<input name="teams" type="number" min="2" max="20" required value="<?= e($_POST['teams'] ?? 2) ?>"></label>
-            <label>Розподіл<select name="distribution"><option value="random">Випадковий</option><option value="balanced">За оцінками</option><option value="manual">Вручну</option></select></label>
-            <label>Час на відповідь, секунд<input name="seconds" type="number" min="1" max="3600" required value="<?= e($_POST['seconds'] ?? 30) ?>"></label>
-            <label>Правило нічиєї<select name="tie_rule"><option value="leaders">Бал кожному лідеру</option><option value="single">Бал лише за одноосібну перемогу</option></select></label>
             <div><button name="action" value="create">Створити вікторину</button></div>
         </form>
     </section>

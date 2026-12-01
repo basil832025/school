@@ -29,6 +29,7 @@ function quizTeacherError(Throwable $error, string $action): string
     error_log('[quiz ' . $reference . '] ' . $action . ': ' . $error);
     $operation = match ($action) {
         'create' => 'Не вдалося створити вікторину.',
+        'save_settings' => 'Не вдалося зберегти налаштування вікторини.',
         'save_classes' => 'Не вдалося зберегти призначені класи.',
         'save_question' => 'Не вдалося зберегти запитання.',
         'import_questions' => 'Не вдалося імпортувати запитання.',
@@ -112,23 +113,27 @@ function quizTransaction(callable $operation): mixed
     }
 }
 
+function quizSettings(): array
+{
+    $subject = quizInt('subject_id', 1, PHP_INT_MAX);
+    if (!query('SELECT id FROM subjects WHERE id = ?', [$subject])->fetchColumn()) {
+        throw new DomainException('Оберіть предмет зі списку.');
+    }
+    $title = $_POST['title'] ?? '';
+    if (!is_string($title) || trim($title) === '' || mb_strlen(trim($title)) > 150) {
+        throw new DomainException('Введіть назву вікторини довжиною до 150 символів.');
+    }
+    return [$subject, trim($title), quizInt('teams', 2, 20), quizChoice('distribution', ['random','balanced','manual']),
+        quizInt('seconds', 1, 3600), quizChoice('tie_rule', ['leaders','single'])];
+}
+
 function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths): int
 {
     return quizTransaction(function () use ($action, $teacherId, &$uploadedPaths) {
         if ($action === 'create') {
             $classes = selectedClasses();
-            $subject = quizInt('subject_id', 1, PHP_INT_MAX);
-            if (!query('SELECT id FROM subjects WHERE id = ?', [$subject])->fetchColumn()) {
-                throw new DomainException('Оберіть предмет.');
-            }
-            $title = $_POST['title'] ?? '';
-            if (!is_string($title) || trim($title) === '' || mb_strlen(trim($title)) > 150) {
-                throw new DomainException('Введіть назву вікторини довжиною до 150 символів.');
-            }
             query('INSERT INTO quizzes (teacher_id,class_id,subject_id,title,team_count,distribution,seconds,tie_rule)
-                VALUES (?,?,?,?,?,?,?,?)', [$teacherId, $classes[0], $subject, trim($title),
-                quizInt('teams', 2, 20), quizChoice('distribution', ['random','balanced','manual']),
-                quizInt('seconds', 1, 3600), quizChoice('tie_rule', ['leaders','single'])]);
+                VALUES (?,?,?,?,?,?,?,?)', [$teacherId, $classes[0], ...quizSettings()]);
             $id = (int) db()->lastInsertId();
             quizSaveClasses($id, $classes);
             return $id;
@@ -147,6 +152,14 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
             return $id;
         }
         $lastGame = query('SELECT status FROM quiz_games WHERE quiz_id = ? ORDER BY id DESC LIMIT 1', [$id])->fetchColumn();
+        if ($action === 'save_settings') {
+            if ($lastGame && $lastGame !== 'finished') {
+                throw new DomainException('Завершіть поточну гру, щоб змінити налаштування наступної кімнати.');
+            }
+            query('UPDATE quizzes SET subject_id=?,title=?,team_count=?,distribution=?,seconds=?,tie_rule=? WHERE id=?',
+                [...quizSettings(), $id]);
+            return $id;
+        }
         if ($action === 'open') {
             if ($lastGame && $lastGame !== 'finished') {
                 throw new DomainException('Спочатку завершіть поточну гру.');
@@ -295,7 +308,8 @@ function quizUpload(string $field, array &$uploadedPaths): ?string
 
 function quizGame(string $code, bool $staff, int $account, bool $lock = false): array
 {
-    $game = query('SELECT g.*, q.title,q.teacher_id,q.subject_id,q.team_count,q.distribution,q.seconds,q.tie_rule
+    $game = query('SELECT g.*, q.title,q.teacher_id,q.subject_id,q.distribution,q.seconds,q.tie_rule,
+        (SELECT COUNT(*) FROM quiz_teams t WHERE t.game_id=g.id) AS team_count
         FROM quiz_games g JOIN quizzes q ON q.id=g.quiz_id WHERE g.code=?' . ($lock ? ' FOR UPDATE' : ''), [$code])->fetch();
     if (!$game || ($staff && (int) $game['teacher_id'] !== $account)) {
         throw new DomainException('Кімната недоступна.');
