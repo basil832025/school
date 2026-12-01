@@ -5,11 +5,14 @@ require __DIR__ . '/app/bootstrap.php';
 require __DIR__ . '/app/layout.php';
 require __DIR__ . '/app/student.php';
 require __DIR__ . '/app/telegram.php';
+require __DIR__ . '/app/quiz.php';
 header('Cache-Control: no-store');
 
 $testId = (int) ($_GET['test'] ?? 0);
 $classId = (int) ($_GET['class'] ?? 0);
 $testLink = $testId > 0 && $classId > 0 ? 'index.php?test=' . $testId . '&class=' . $classId . '#quiz' : null;
+$room = quizCode($_GET['room'] ?? null);
+$roomLink = $room ? 'quiz.php?code=' . $room : null;
 $student = null;
 $history = [];
 $classes = [];
@@ -44,7 +47,7 @@ try {
             [$profileClass, $birthYear] = webStudentProfile();
             query('UPDATE students SET class_id = ?, birth_year = COALESCE(birth_year, ?) WHERE id = ? AND class_id IS NULL',
                 [$profileClass, $birthYear, $student['id']]);
-            redirect('index.php#tests');
+            redirect($roomLink ?? 'index.php#tests');
         }
         if ($student || !in_array($action, ['login', 'register'], true)) {
             redirect('student-account.php');
@@ -89,7 +92,7 @@ try {
         }
         session_regenerate_id(true);
         $_SESSION = ['student_id' => $id, 'student_password_version' => hash('sha256', $passwordHash)];
-        redirect($testLink ?? 'index.php#tests');
+        redirect($roomLink ?? $testLink ?? 'index.php#tests');
     }
     if ($student) {
         if (!$student['class_id'] && !$miniApp) {
@@ -140,6 +143,7 @@ pageStart('Кабінет учня', 'Кабінет учня', !$miniApp);
 <section class="hero"><div><h1>Кабінет учня</h1><?php if ($student): ?><p><?= e($student['full_name']) ?></p><?php endif ?></div></section>
 <?php if ($error): ?><p class="alert error" role="alert"><?= e($error) ?></p><?php endif ?>
 <div class="toolbar"><?php if ($student && $student['class_id']): ?><a href="<?= e($testLink ?? 'index.php#tests') ?>"><?= $testLink ? 'До вибраного тесту' : 'Доступні тести' ?></a><?php endif ?>
+<a href="<?= e($roomLink ?? 'quiz.php') ?>">Вікторини</a>
 <?php if ($student && !$miniApp): ?><form method="post"><?= csrf() ?><button class="secondary" name="action" value="logout">Вийти</button></form><?php endif ?>
 </div>
 <?php if (!$student && $miniApp): ?>

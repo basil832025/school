@@ -1,0 +1,366 @@
+<?php
+declare(strict_types=1);
+
+function quizCode(mixed $code): ?string
+{
+    return is_string($code) && preg_match('/^[A-Fa-f0-9]{8}$/D', trim($code)) ? strtoupper(trim($code)) : null;
+}
+
+function quizCheckCsrf(): void
+{
+    if (!is_string($_POST['csrf'] ?? null) || !isset($_SESSION['csrf']) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
+        http_response_code(403);
+        throw new DomainException('Оновіть сторінку та повторіть дію.');
+    }
+}
+
+function quizJson(string $value): array
+{
+    return json_decode($value, true, 512, JSON_THROW_ON_ERROR);
+}
+
+function quizClock(): int
+{
+    return (int) floor(microtime(true) * 1000);
+}
+
+function quizInt(string $name, int $min, int $max): int
+{
+    $value = filter_var($_POST[$name] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
+    if ($value === false) {
+        throw new DomainException('Перевірте числові поля.');
+    }
+    return $value;
+}
+
+function quizChoice(string $name, array $values): string
+{
+    $value = $_POST[$name] ?? '';
+    if (!in_array($value, $values, true)) {
+        throw new DomainException('Оберіть доступний варіант.');
+    }
+    return $value;
+}
+
+function quizTransaction(callable $operation): mixed
+{
+    db()->beginTransaction();
+    try {
+        $result = $operation();
+        db()->commit();
+        return $result;
+    } catch (Throwable $error) {
+        db()->rollBack();
+        throw $error;
+    }
+}
+
+function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths): int
+{
+    return quizTransaction(function () use ($action, $teacherId, &$uploadedPaths) {
+        if ($action === 'create') {
+            $class = quizInt('class_id', 1, PHP_INT_MAX);
+            $subject = quizInt('subject_id', 1, PHP_INT_MAX);
+            if (!query('SELECT id FROM classes WHERE id = ?', [$class])->fetchColumn()
+                || !query('SELECT id FROM subjects WHERE id = ?', [$subject])->fetchColumn()) {
+                throw new DomainException('Оберіть клас і предмет.');
+            }
+            query('INSERT INTO quizzes (teacher_id,class_id,subject_id,title,team_count,distribution,seconds,tie_rule)
+                VALUES (?,?,?,?,?,?,?,?)', [$teacherId, $class, $subject, textField('title', 150),
+                quizInt('teams', 2, 20), quizChoice('distribution', ['random','balanced','manual']),
+                quizInt('seconds', 1, 3600), quizChoice('tie_rule', ['leaders','single'])]);
+            return (int) db()->lastInsertId();
+        }
+        $id = quizInt('quiz_id', 1, PHP_INT_MAX);
+        $quiz = query('SELECT * FROM quizzes WHERE id = ? AND teacher_id = ? FOR UPDATE', [$id, $teacherId])->fetch();
+        if (!$quiz || query('SELECT id FROM quiz_games WHERE quiz_id = ?', [$id])->fetchColumn()) {
+            throw new DomainException('Чернетка недоступна.');
+        }
+        if ($action === 'open') {
+            if (!query('SELECT id FROM quiz_questions WHERE quiz_id = ? LIMIT 1', [$id])->fetchColumn()) {
+                throw new DomainException('Додайте щонайменше одне запитання.');
+            }
+            query('INSERT INTO quiz_games (quiz_id,code) VALUES (?,?)', [$id, strtoupper(bin2hex(random_bytes(4)))]);
+            $game = (int) db()->lastInsertId();
+            for ($team = 1; $team <= $quiz['team_count']; $team++) {
+                query('INSERT INTO quiz_teams (game_id,number) VALUES (?,?)', [$game, $team]);
+            }
+            return $id;
+        }
+        if ($action === 'delete_question') {
+            query('DELETE FROM quiz_questions WHERE id = ? AND quiz_id = ?', [quizInt('question_id', 1, PHP_INT_MAX), $id]);
+            return $id;
+        }
+        if ($action !== 'save_question') {
+            throw new DomainException('Невідома дія.');
+        }
+        $question = quizInt('question_id', 0, PHP_INT_MAX);
+        $options = array_map('trim', preg_split('/\R/u', textField('options', 6000)));
+        $key = textField('correct', 80);
+        if (count($options) < 2 || count($options) > 12 || in_array('', $options, true)
+            || !preg_match('/^\d{1,2}(?:\s*,\s*\d{1,2})*$/D', $key)) {
+            throw new DomainException('Введіть 2–12 варіантів, кожен з нового рядка, та номери правильних варіантів через кому.');
+        }
+        $correct = array_values(array_unique(array_map('intval', explode(',', $key))));
+        sort($correct);
+        if (min($correct) < 1 || max($correct) > count($options)) {
+            throw new DomainException('Номер правильної відповіді поза списком.');
+        }
+        $explanation = $_POST['explanation'] ?? '';
+        if (!is_string($explanation) || mb_strlen($explanation) > 10000) {
+            throw new DomainException('Пояснення має містити до 10 000 символів.');
+        }
+        $image = imageData($_POST['image_url'] ?? '', 'medium')[0];
+        $explanationImage = imageData($_POST['explanation_image_url'] ?? '', 'medium')[0];
+        $image = quizUpload('question_image', $uploadedPaths) ?? $image;
+        $explanationImage = quizUpload('explanation_image', $uploadedPaths) ?? $explanationImage;
+        $values = [textField('prompt', 10000), json_encode($options, JSON_THROW_ON_ERROR),
+            json_encode($correct, JSON_THROW_ON_ERROR), $image, trim($explanation), $explanationImage];
+        if ($question) {
+            query('UPDATE quiz_questions SET prompt=?,options=?,correct=?,image_url=?,explanation=?,explanation_image_url=?
+                WHERE id=? AND quiz_id=?', [...$values, $question, $id]);
+        } else {
+            query('INSERT INTO quiz_questions (prompt,options,correct,image_url,explanation,explanation_image_url,quiz_id)
+                VALUES (?,?,?,?,?,?,?)', [...$values, $id]);
+        }
+        return $id;
+    });
+}
+
+function quizUpload(string $field, array &$uploadedPaths): ?string
+{
+    $file = $_FILES[$field] ?? [];
+    return uploadQuestionImage($file['error'] ?? UPLOAD_ERR_NO_FILE, $file['tmp_name'] ?? null, $uploadedPaths);
+}
+
+function quizGame(string $code, bool $staff, int $account, bool $lock = false): array
+{
+    $game = query('SELECT g.*, q.title,q.teacher_id,q.class_id,q.subject_id,q.team_count,q.distribution,q.seconds,q.tie_rule
+        FROM quiz_games g JOIN quizzes q ON q.id=g.quiz_id WHERE g.code=?' . ($lock ? ' FOR UPDATE' : ''), [$code])->fetch();
+    if (!$game || ($staff && (int) $game['teacher_id'] !== $account)) {
+        throw new DomainException('Кімната недоступна.');
+    }
+    return $game;
+}
+
+function quizPlayers(int $game): array
+{
+    return query('SELECT student_id,name,team,ready FROM quiz_players WHERE game_id=? ORDER BY name,student_id', [$game])->fetchAll();
+}
+
+function quizRound(int $game): ?array
+{
+    return query('SELECT * FROM quiz_rounds WHERE game_id=? ORDER BY id DESC LIMIT 1', [$game])->fetch() ?: null;
+}
+
+function quizRoundPlayers(int $round): array
+{
+    return query('SELECT student_id,name,team,answer,correct FROM quiz_round_players WHERE round_id=? ORDER BY team,name,student_id',
+        [$round])->fetchAll();
+}
+
+function quizDistribute(array $game, array $players): void
+{
+    if ($game['distribution'] === 'manual') {
+        throw new DomainException('Призначте учасників вручну.');
+    }
+    shuffle($players);
+    $count = (int) $game['team_count'];
+    $sizes = array_fill(1, $count, 0);
+    $grades = [];
+    if ($game['distribution'] === 'balanced') {
+        $rows = query("SELECT latest.student_id, AVG(a.grade) AS average FROM (
+            SELECT aa.id AS attempt_id, aa.student_id,
+                ROW_NUMBER() OVER (PARTITION BY aa.student_id,aa.test_id ORDER BY aa.graded_at DESC,aa.id DESC) AS recency
+            FROM attempts aa JOIN tests t ON t.id=aa.test_id
+            JOIN quiz_players p ON p.student_id=aa.student_id AND p.game_id=?
+            WHERE aa.class_id=? AND t.subject_id=? AND aa.status='graded' AND aa.grade IS NOT NULL
+            ) latest JOIN attempts a ON a.id=latest.attempt_id WHERE latest.recency=1 GROUP BY latest.student_id",
+            [$game['id'], $game['class_id'], $game['subject_id']])->fetchAll();
+        $grades = array_column($rows, 'average', 'student_id');
+        usort($players, static fn($a, $b) => ($grades[$b['student_id']] ?? -1) <=> ($grades[$a['student_id']] ?? -1));
+    }
+    foreach ($players as $index => $player) {
+        $team = $index % $count + 1;
+        if ($game['distribution'] === 'balanced') {
+            if (!isset($grades[$player['student_id']])) {
+                $team = array_search(min($sizes), $sizes, true);
+            } elseif (intdiv($index, $count) % 2 === 1) {
+                $team = $count + 1 - $team;
+            }
+        }
+        $sizes[$team]++;
+        if ((int) $player['team'] !== $team) {
+            query('UPDATE quiz_players SET team=?,ready=0 WHERE game_id=? AND student_id=?', [$team, $game['id'], $player['student_id']]);
+        }
+    }
+}
+
+function quizCounts(int $count, array $players): array
+{
+    $teams = array_fill(1, $count, ['correct' => 0, 'total' => 0]);
+    foreach ($players as $player) {
+        $team = $player['team'];
+        $teams[$team]['total']++;
+        $teams[$team]['correct'] += (int) $player['correct'];
+    }
+    return $teams;
+}
+
+function quizPoints(array $game, array $players): array
+{
+    $correct = array_map(static fn($team) => $team['correct'], quizCounts((int) $game['team_count'], $players));
+    $max = max($correct);
+    $leaders = count(array_filter($correct, static fn($count) => $count === $max));
+    return array_map(static fn($count) => (int) ($max > 0 && $count === $max && ($leaders === 1 || $game['tie_rule'] === 'leaders')), $correct);
+}
+
+function quizLiveAction(string $code, bool $staff, array $account, string $action): void
+{
+    quizTransaction(function () use ($code, $staff, $account, $action) {
+        $game = quizGame($code, $staff, (int) $account['id'], true);
+        $id = (int) $game['id'];
+        $round = quizRound($id);
+        $previouslySaved = $action === 'answer' && !$staff
+            && query('SELECT rp.answer FROM quiz_round_players rp JOIN quiz_rounds r ON r.id=rp.round_id
+                WHERE r.game_id=? AND rp.round_id=? AND rp.student_id=?',
+                [$id, quizInt('round_id', 1, PHP_INT_MAX), $account['id']])->fetchColumn();
+        if ($previouslySaved || ($staff && $action === 'finish' && $game['status'] === 'finished')) {
+            return;
+        }
+        if ($game['status'] === 'finished') {
+            throw new DomainException('Вікторину завершено.');
+        }
+        if ($round && $round['status'] === 'open' && quizClock() >= $round['deadline']) {
+            query("UPDATE quiz_rounds SET status='closed' WHERE id=?", [$round['id']]);
+            $round['status'] = 'closed';
+        }
+        if (!$staff) {
+            quizStudentAction($game, $round, $account, $action);
+            return;
+        }
+        quizTeacherAction($game, $round, $action);
+    });
+}
+
+function quizStudentAction(array $game, ?array $round, array $student, string $action): void
+{
+    $id = (int) $game['id'];
+    $studentId = (int) $student['id'];
+    $player = query('SELECT * FROM quiz_players WHERE game_id=? AND student_id=?', [$id, $studentId])->fetch();
+    if ($action === 'join') {
+        if ($player) {
+            return;
+        }
+        if ($game['status'] !== 'lobby' || (int) $student['class_id'] !== (int) $game['class_id']) {
+            throw new DomainException('Реєстрація закрита або кімната призначена для іншого класу.');
+        }
+        query('INSERT INTO quiz_players (game_id,student_id,name) VALUES (?,?,?)', [$id, $studentId, $student['full_name']]);
+        return;
+    }
+    if (!$player) {
+        throw new DomainException('Спочатку приєднайтесь до вікторини.');
+    }
+    if ($action === 'ready' && $game['status'] === 'lobby' && $player['team']) {
+        if ((int) $player['team'] !== quizInt('team', 1, (int) $game['team_count'])) {
+            throw new DomainException('Команду змінено. Підтвердьте готовність для нової команди.');
+        }
+        query('UPDATE quiz_players SET ready=1 WHERE game_id=? AND student_id=?', [$id, $studentId]);
+        return;
+    }
+    if ($action !== 'answer' || !$round || (int) $round['id'] !== quizInt('round_id', 1, PHP_INT_MAX)
+        || $round['status'] !== 'open' || quizClock() >= $round['deadline']) {
+        throw new DomainException('Приймання відповідей у цьому турі закрито.');
+    }
+    $question = query('SELECT options,correct FROM quiz_questions WHERE id=?', [$round['question_id']])->fetch();
+    $submitted = $_POST['answer'] ?? [];
+    if (!is_array($submitted) || !$submitted || count($submitted) > 12) {
+        throw new DomainException('Оберіть відповідь.');
+    }
+    $limit = count(quizJson($question['options']));
+    foreach ($submitted as $value) {
+        if (!is_string($value) || !ctype_digit($value) || (int) $value < 1 || (int) $value > $limit) {
+            throw new DomainException('Варіант відповіді недоступний.');
+        }
+    }
+    $answer = array_values(array_unique(array_map('intval', $submitted)));
+    sort($answer);
+    if (count(quizJson($question['correct'])) === 1 && count($answer) > 1) {
+        throw new DomainException('Оберіть один варіант.');
+    }
+    $saved = query('UPDATE quiz_round_players SET answer=?,correct=? WHERE round_id=? AND student_id=? AND answer IS NULL',
+        [json_encode($answer, JSON_THROW_ON_ERROR), (int) ($answer === quizJson($question['correct'])), $round['id'], $studentId]);
+    if (!$saved->rowCount()) {
+        throw new DomainException('Відповідь недоступна.');
+    }
+    if (!query('SELECT 1 FROM quiz_round_players WHERE round_id=? AND answer IS NULL LIMIT 1', [$round['id']])->fetchColumn()) {
+        query("UPDATE quiz_rounds SET status='closed' WHERE id=?", [$round['id']]);
+    }
+}
+
+function quizTeacherAction(array $game, ?array $round, string $action): void
+{
+    $id = (int) $game['id'];
+    $lobby = $game['status'] === 'lobby';
+    switch ($action) {
+        case 'finish':
+            if ($round && in_array($round['status'], ['open','closed'], true)) {
+                query("UPDATE quiz_rounds SET status='interrupted' WHERE id=?", [$round['id']]);
+            }
+            query("UPDATE quiz_games SET status='finished' WHERE id=?", [$id]);
+            return;
+        case 'distribute':
+            if ($lobby) {
+                quizDistribute($game, quizPlayers($id));
+                return;
+            }
+            break;
+        case 'remove':
+            if ($lobby) {
+                query('DELETE FROM quiz_players WHERE game_id=? AND student_id=?', [$id, quizInt('student_id', 1, PHP_INT_MAX)]);
+                return;
+            }
+            break;
+        case 'move':
+            $team = quizInt('team', 1, (int) $game['team_count']);
+            query('UPDATE quiz_players SET team=?,ready=0 WHERE game_id=? AND student_id=? AND (team IS NULL OR team<>?)',
+                [$team, $id, quizInt('student_id', 1, PHP_INT_MAX), $team]);
+            return;
+        case 'next':
+            if ((int) ($round['id'] ?? 0) !== quizInt('round_id', 0, PHP_INT_MAX)
+                || ($round && $round['status'] !== 'published')) {
+                break;
+            }
+            $players = quizPlayers($id);
+            $counts = array_count_values(array_filter(array_column($players, 'team')));
+            if ($lobby && (count($counts) !== (int) $game['team_count']
+                || in_array(0, array_map('intval', array_column($players, 'ready')), true))) {
+                throw new DomainException('Заповніть усі команди. Перед першим туром усі учні мають підтвердити готовність.');
+            }
+            $question = quizInt('question_id', 1, PHP_INT_MAX);
+            if (!query('SELECT q.id FROM quiz_questions q WHERE q.quiz_id=? AND q.id=? AND NOT EXISTS
+                (SELECT 1 FROM quiz_rounds r WHERE r.game_id=? AND r.question_id=q.id)', [$game['quiz_id'], $question, $id])->fetchColumn()) {
+                throw new DomainException('Запитання недоступне.');
+            }
+            query("UPDATE quiz_games SET status='playing' WHERE id=?", [$id]);
+            query('INSERT INTO quiz_rounds (game_id,question_id,deadline) VALUES (?,?,?)',
+                [$id, $question, quizClock() + (int) $game['seconds'] * 1000]);
+            $roundId = (int) db()->lastInsertId();
+            query('INSERT INTO quiz_round_players (round_id,student_id,name,team)
+                SELECT ?,student_id,name,team FROM quiz_players WHERE game_id=?', [$roundId, $id]);
+            return;
+        case 'publish':
+            if ($round && (int) $round['id'] === quizInt('round_id', 1, PHP_INT_MAX)) {
+                if ($round['status'] === 'published') {
+                    return;
+                }
+                if ($round['status'] === 'closed') {
+                    query("UPDATE quiz_rounds SET status='published',points=? WHERE id=?",
+                        [json_encode(quizPoints($game, quizRoundPlayers((int) $round['id'])), JSON_THROW_ON_ERROR), $round['id']]);
+                    return;
+                }
+            }
+            break;
+    }
+    throw new DomainException('Ця дія зараз недоступна. Оновіть стан гри.');
+}

@@ -156,6 +156,7 @@ pageStart('Онлайн-тестування', 'Тестування учнів'
 <a class="active" href="index.php">⌂　Головна</a>
 <a href="#tests">▤　Доступні тести</a>
 <a href="student-account.php">▥　Кабінет учня</a>
+<a href="quiz.php">Командні вікторини</a>
 <?php if (telegramBotUrl() !== ''): ?><a href="<?= e(telegramBotUrl()) ?>">↗　Telegram-бот</a><?php endif ?>
 <a href="#help">ⓘ　Про систему</a>
 </nav>
@@ -169,7 +170,7 @@ pageStart('Онлайн-тестування', 'Тестування учнів'
 <section id="tests">
 <?php if ($miniApp): ?>
 <h1>Тести<?= $registeredClass ? ' · ' . e(className($registeredClass)) : '' ?></h1>
-<div class="toolbar telegram-catalog-nav"><a href="student-account.php#history">Кабінет учня та результати</a></div>
+<div class="toolbar telegram-catalog-nav"><a href="student-account.php#history">Кабінет учня та результати</a><a href="quiz.php">Вікторини</a></div>
 <?php if (count($subjects) > 1): ?>
 <?php if (!$filterSubject): ?><p>Обери предмет.</p><?php endif ?>
 <div class="subject-choices">

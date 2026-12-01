@@ -1,0 +1,31 @@
+.quiz-shell { width: min(100% - 2rem, 72rem); margin: 2rem auto 4rem; }
+.quiz-shell h1 { overflow-wrap: anywhere; }
+.quiz-panel { margin-block: 1rem; padding: clamp(1rem, 3vw, 1.75rem); background: white; border: 1px solid #dce4ed; border-radius: 12px; }
+.quiz-panel h2:first-child { margin-top: 0; }
+.quiz-panel summary { cursor: pointer; font-weight: 700; overflow-wrap: anywhere; }
+.quiz-panel details { margin-block: 1rem; }
+.quiz-form { display: grid; gap: 1rem; max-width: 42rem; }
+.quiz-form label { display: grid; gap: .35rem; }
+.quiz-form textarea { min-height: 6rem; }
+.quiz-code { font-family: monospace; font-size: 1.3em; letter-spacing: .12em; }
+.quiz-error { padding: .75rem 1rem; border-radius: 6px; color: #8a201d; background: #fff0ef; }
+.quiz-score { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .75rem; }
+.quiz-score-team { display: grid; justify-items: center; gap: .15rem; padding: .85rem; border-radius: 10px; background: hsl(var(--team-hue) 57% 93%); color: hsl(var(--team-hue) 75% 23%); }
+.quiz-score-team strong { font-size: clamp(2.25rem, 8vw, 4.5rem); font-variant-numeric: tabular-nums; line-height: 1.15; }
+.quiz-clock { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.quiz-question { font-size: clamp(1.25rem, 4vw, 1.85rem); font-weight: 700; }
+.quiz-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.quiz-image { display: block; max-width: 100%; max-height: 28rem; object-fit: contain; margin-block: 1rem; }
+.quiz-answers fieldset { display: grid; gap: .6rem; margin: 0 0 1rem; border: 0; padding: 0; }
+.quiz-answers legend { margin-bottom: .5rem; }
+.quiz-answers label { display: flex; align-items: center; gap: .75rem; padding: .65rem .8rem; background: #f5f8fc; border: 1px solid #dce4ed; border-radius: 7px; cursor: pointer; }
+.quiz-answers label:has(input:checked) { border-color: #1753a9; background: #e8f1ff; }
+.quiz-answers input { flex: none; width: auto; margin: 0; }
+.quiz-answers span { overflow-wrap: anywhere; }
+.quiz-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.quiz-actions select { min-width: 0; width: min(100%, 32rem); }
+.quiz-table { overflow-x: auto; margin-block: .75rem; }
+.quiz-table table { width: 100%; border-collapse: collapse; }
+.quiz-table caption { text-align: left; padding-block: .4rem; font-weight: 700; }
+.quiz-table th, .quiz-table td { text-align: left; padding: .55rem; border-bottom: 1px solid #dce4ed; }
+.quiz-table td { overflow-wrap: anywhere; }

@@ -1,0 +1,357 @@
+'use strict';
+
+const root = document.querySelector('#quiz-live');
+const staff = root.dataset.staff === '1';
+const endpoint = root.dataset.endpoint;
+const csrf = root.querySelector('[name="csrf"]').value;
+const errorBox = root.querySelector('#quiz-error');
+const scoreboard = root.querySelector('#quiz-score');
+const screen = root.querySelector('#quiz-screen');
+const controls = root.querySelector('#quiz-controls');
+const report = root.querySelector('#quiz-report');
+const clock = root.querySelector('#quiz-clock');
+
+let busy = false;
+let finished = false;
+let revision = 0;
+let latestRefresh = 0;
+let deadline = null;
+const rendered = new WeakMap();
+
+function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+}
+
+function render(node, data, draw) {
+    const key = JSON.stringify(data);
+    if (rendered.get(node) === key) return;
+    rendered.set(node, key);
+    node.replaceChildren(...draw());
+}
+
+function teamName(team) {
+    return 'Команда ' + team;
+}
+
+function showError(message) {
+    errorBox.textContent = message;
+    errorBox.hidden = !message;
+}
+
+async function request(body) {
+    const options = { signal: AbortSignal.timeout(8000) };
+    const response = await fetch(endpoint, body ? { ...options, method: 'POST', body } : options);
+    if (response.status === 401) throw new Error('Сеанс входу завершився. Оновіть сторінку.');
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Кімната недоступна.');
+    return data;
+}
+
+async function refresh() {
+    const version = revision;
+    if (busy || finished) return;
+    const sequence = ++latestRefresh;
+    const started = performance.now();
+    const current = () => version === revision && sequence === latestRefresh && !busy;
+    try {
+        const state = await request();
+        if (!current()) return;
+        if (errorBox.dataset.connection) {
+            delete errorBox.dataset.connection;
+            showError('');
+        }
+        drawState(state, started);
+    } catch (error) {
+        if (current()) {
+            showError(error.name === 'TimeoutError' ? 'З’єднання перервано. Відновлюємо…' : error.message);
+            errorBox.dataset.connection = '1';
+        }
+    }
+}
+
+async function act(action, form, values = {}) {
+    if (busy || finished) return;
+    busy = true;
+    revision++;
+    delete errorBox.dataset.connection;
+    showError('');
+    const data = form ? new FormData(form) : new FormData();
+    data.set('csrf', csrf);
+    data.set('action', action);
+    for (const [key, value] of Object.entries(values)) data.set(key, value);
+    try {
+        await request(data);
+    } catch (error) {
+        showError(error.name === 'TimeoutError' ? 'Сервер не підтвердив дію. Перевірте стан і повторіть за потреби.' : error.message);
+    } finally {
+        busy = false;
+        await refresh();
+    }
+}
+
+function button(label, handler) {
+    const node = element('button', label);
+    node.type = 'button';
+    node.addEventListener('click', handler);
+    return node;
+}
+
+function actionButton(label, action, values = {}) {
+    return button(label, () => act(action, null, values));
+}
+
+function image(src, alt) {
+    const node = element('img', undefined, 'quiz-image');
+    node.src = src;
+    node.alt = alt;
+    node.referrerPolicy = 'no-referrer';
+    return node;
+}
+
+function table(headers, rows, caption) {
+    const node = element('table');
+    if (caption) node.append(element('caption', caption));
+    const head = node.createTHead().insertRow();
+    headers.forEach(label => {
+        const cell = element('th', label);
+        cell.scope = 'col';
+        head.append(cell);
+    });
+    const body = node.createTBody();
+    rows.forEach(row => {
+        const line = body.insertRow();
+        row.forEach(value => {
+            const cell = line.insertCell();
+            if (value instanceof Node) cell.append(value);
+            else cell.textContent = value;
+        });
+    });
+    const wrapper = element('div', undefined, 'quiz-table');
+    wrapper.append(node);
+    return wrapper;
+}
+
+function answerForm(round) {
+    const form = element('form', undefined, 'quiz-answers');
+    const options = element('fieldset');
+    options.append(element('legend', round.multiple ? 'Оберіть усі правильні варіанти' : 'Оберіть один варіант'));
+    round.options.forEach((option, index) => {
+        const label = element('label');
+        const input = element('input');
+        input.type = round.multiple ? 'checkbox' : 'radio';
+        input.name = 'answer[]';
+        input.value = index + 1;
+        input.required = !round.multiple;
+        label.append(input, element('span', option));
+        options.append(label);
+    });
+    form.append(options, element('button', 'Надіслати відповідь'));
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!form.querySelector('input:checked')) {
+            showError('Оберіть відповідь.');
+            return;
+        }
+        act('answer', form, { round_id: round.id });
+    });
+    return form;
+}
+
+function roundResult(round) {
+    const nodes = [element('h3', 'Правильна відповідь'),
+        element('p', round.correct.map(index => round.options[index - 1]).join(' · '), 'quiz-text')];
+    if (round.explanation) nodes.push(element('p', round.explanation, 'quiz-text'));
+    if (round.explanationImage) nodes.push(image(round.explanationImage, 'Зображення до пояснення'));
+    const points = round.points !== null;
+    const rows = Object.entries(round.counts).map(([team, count]) =>
+        [teamName(team), count.correct + ' із ' + count.total, ...(points ? [round.points[team]] : [])]);
+    nodes.push(table(['Команда', 'Правильні відповіді', ...(points ? ['Бали за тур'] : [])], rows, 'Результати туру'));
+    return nodes;
+}
+
+function livePlayers(round) {
+    return table(['Учень', 'Команда', 'Відповідь', 'Статус'], round.players.map(player => [
+        player.name, teamName(player.team),
+        player.answer ? player.answer.map(index => round.options[index - 1]).join(' · ') : '—',
+        player.answer ? (Number(player.correct) === 1 ? 'Правильно' : 'Неправильно')
+            : (round.status === 'open' ? 'Очікуємо відповідь' : 'Без відповіді'),
+    ]), 'Відповіді учасників');
+}
+
+function drawRound(round) {
+    const panel = element('section', undefined, 'quiz-panel');
+    panel.append(element('h2', 'Тур ' + round.number), element('p', round.prompt, 'quiz-question quiz-text'));
+    if (round.image) panel.append(image(round.image, 'Зображення до запитання'));
+    if (round.team) panel.append(element('p', 'Ваша команда в цьому турі — ' + teamName(round.team)));
+    if (staff) {
+        panel.append(...roundResult(round), livePlayers(round));
+    } else if (round.status === 'published') {
+        panel.append(...roundResult(round));
+    } else if (round.status === 'open' && !round.answered) {
+        panel.append(answerForm(round));
+    } else {
+        if (round.answered) panel.append(element('p', 'Відповідь зараховано.'));
+        panel.append(element('p', round.status === 'open' ? 'Чекаємо відповіді інших учасників.' : 'Очікуємо, поки вчитель відкриє правильну відповідь.'));
+    }
+    return panel;
+}
+
+function drawLobby(member) {
+    const panel = element('section', undefined, 'quiz-panel');
+    panel.append(element('h2', 'Очікування початку'));
+    if (!member) return panel;
+    if (!member.team) {
+        panel.append(element('p', 'Учитель ще не призначив вам команду.'));
+    } else {
+        panel.append(element('p', 'Ваша команда — ' + teamName(member.team)));
+        panel.append(Number(member.ready) ? element('p', 'Готовність підтверджено.')
+            : actionButton('Готовий', 'ready', { team: member.team }));
+    }
+    return panel;
+}
+
+function picker(items, placeholder, label) {
+    const node = element('select');
+    node.setAttribute('aria-label', label);
+    if (placeholder) {
+        const option = element('option', placeholder);
+        option.value = '';
+        node.append(option);
+    }
+    items.forEach(([value, name]) => {
+        const option = element('option', name);
+        option.value = value;
+        node.append(option);
+    });
+    return node;
+}
+
+function drawStaffControls(state) {
+    const lobby = state.status === 'lobby';
+    const items = [];
+    const round = state.round;
+    const actionPanel = element('section', undefined, 'quiz-panel quiz-actions');
+    if (lobby && state.distribution !== 'manual') {
+        actionPanel.append(actionButton('Розподілити команди', 'distribute'));
+    }
+    if (round?.status === 'closed') {
+        actionPanel.append(actionButton('Показати правильну відповідь', 'publish', { round_id: round.id }));
+    }
+    if (!round || round.status === 'published') {
+        if (state.questions.length) {
+            const question = picker(state.questions.map(item => [item.id, item.prompt]), '', 'Запитання для наступного туру');
+            const launch = button(lobby ? 'Почати перший тур' : 'Наступний тур',
+                () => act('next', null, { round_id: round?.id || 0, question_id: question.value }));
+            actionPanel.append(question, launch);
+        } else {
+            actionPanel.append(element('p', 'Усі запитання використано.'));
+        }
+    }
+    actionPanel.append(button('Завершити вікторину', () => {
+        const message = round && ['open', 'closed'].includes(round.status)
+            ? 'Завершити вікторину? Поточний тур залишиться у звіті без балів.'
+            : 'Завершити вікторину?';
+        if (window.confirm(message)) act('finish');
+    }));
+    items.push(actionPanel);
+    return items;
+}
+
+function drawRoster(state) {
+    const lobby = state.status === 'lobby';
+    const teams = Object.keys(state.scores).map(team => [team, teamName(team)]);
+    const section = element('section', undefined, 'quiz-panel');
+    section.append(element('h2', lobby ? 'Учасники кімнати' : 'Склад команд для наступного туру'));
+    if (!lobby) section.append(element('p', 'Переміщення враховуються з наступного туру.'));
+    if (!state.players.length) {
+        section.append(element('p', 'Поки ніхто не приєднався.'));
+        return section;
+    }
+    const rows = state.players.map(player => {
+        const pick = picker(teams, 'Без команди', 'Команда учасника ' + player.name);
+        pick.options[0].disabled = true;
+        pick.value = player.team ?? '';
+        pick.addEventListener('change', () => act('move', null, { student_id: player.student_id, team: pick.value }));
+        const cells = [player.name, pick];
+        if (lobby) cells.push(Number(player.ready) ? 'Готовий' : 'Очікуємо', actionButton('Прибрати', 'remove', { student_id: player.student_id }));
+        return cells;
+    });
+    section.append(table(['Учень', 'Команда', ...(lobby ? ['Готовність', 'Дія'] : [])], rows));
+    return section;
+}
+
+function drawReport(state) {
+    const section = element('section', undefined, 'quiz-panel');
+    section.append(element('h2', 'Статистика учнів'),
+        table(['Учень', 'Правильно', 'Неправильно', 'Без відповіді'], state.stats.map(row =>
+            [row.name, Number(row.correct), Number(row.incorrect), Number(row.missing)]), 'Зараховані тури'));
+    for (const played of state.history || []) {
+        const details = element('details');
+        details.append(element('summary', 'Тур ' + played.number + ' · ' + played.prompt
+            + (played.status === 'interrupted' ? ' (перервано)' : '')), ...roundResult(played), livePlayers(played));
+        section.append(details);
+    }
+    return section;
+}
+
+function finalScreen(state) {
+    const panel = element('section', undefined, 'quiz-panel');
+    panel.append(element('h2', 'Вікторину завершено'));
+    if (!state.published) {
+        panel.append(element('p', 'Зіграних турів немає.'));
+        return panel;
+    }
+    const max = Math.max(...Object.values(state.scores));
+    const leaders = Object.keys(state.scores).filter(team => state.scores[team] === max).map(teamName);
+    panel.append(element('p', (leaders.length === 1 ? 'Переможець — ' : 'Перше місце поділили ') + leaders.join(', ')));
+    return panel;
+}
+
+function drawState(state, started) {
+    const { round, status, scores, member } = state;
+    deadline = round?.status === 'open' ? started + round.remaining : null;
+    const visibleRound = round ? { ...round, remaining: undefined } : null;
+    render(scoreboard, scores, () => Object.entries(scores).map(([team, points]) => {
+        const card = element('div', undefined, 'quiz-score-team');
+        card.style.setProperty('--team-hue', String((Number(team) * 137 + 75) % 360));
+        card.append(element('span', teamName(team)), element('strong', points));
+        return card;
+    }));
+    if (status === 'finished') {
+        finished = true;
+        render(screen, state.status, () => [finalScreen(state)]);
+        controls.replaceChildren();
+        if (staff) report.replaceChildren(drawReport(state));
+        return;
+    }
+    render(screen, round ? visibleRound : { status, member }, () => [round ? drawRound(visibleRound) : drawLobby(member)]);
+    if (staff) {
+        render(controlActions, [status, round?.id, round?.status, state.questions], () => drawStaffControls(state));
+        render(roster, [status, state.players], () => [drawRoster(state)]);
+        render(report, state.stats, () => [drawReport(state)]);
+    }
+}
+
+const controlActions = element('div');
+const roster = element('div');
+controls.append(controlActions, roster);
+
+function tick() {
+    clock.hidden = deadline === null;
+    if (deadline !== null) {
+        const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+        const text = 'Час на відповідь · ' + seconds + ' с';
+        if (clock.textContent !== text) clock.textContent = text;
+    }
+}
+
+async function poll() {
+    await refresh();
+    if (!finished) setTimeout(poll, 750);
+}
+
+setInterval(tick, 100);
+poll();

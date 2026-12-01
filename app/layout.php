@@ -15,7 +15,7 @@ function questionImage(array $item, string $alt): void
 
 function teacherSections(): array
 {
-    return ['tests' => 'Мої тести', 'students' => 'Учні', 'new' => 'Новий тест', 'classes' => 'Класи', 'subjects' => 'Предмети'];
+    return ['tests' => 'Мої тести', 'students' => 'Учні', 'new' => 'Новий тест', 'quizzes' => 'Вікторини', 'classes' => 'Класи', 'subjects' => 'Предмети'];
 }
 
 function testPoints(array $attempt): string
@@ -65,7 +65,7 @@ function pageStart(string $title, string $section, bool $showHeader = true, ?str
     <a class="brand" href="teacher.php">▤ <strong>Школа №165</strong></a>
     <nav class="teacher-tabs" aria-label="Розділи кабінету вчителя">
     <?php foreach (teacherSections() as $key => $label): ?>
-        <a href="teacher.php<?= $key === 'tests' ? '' : '?section=' . $key ?>"
+        <a href="<?= $key === 'quizzes' ? 'teacher-quizzes.php' : 'teacher.php' . ($key === 'tests' ? '' : '?section=' . $key) ?>"
             <?= $key === $teacherSection ? 'aria-current="page"' : '' ?>><?= e($label) ?></a>
     <?php endforeach ?>
     </nav>

@@ -33,7 +33,7 @@ if (PHP_SAPI !== 'cli' && !defined('NO_SESSION')) {
     $throughTunnel = $publicHost !== '' && in_array($publicHost, [$host, $forwardedHost], true);
     $route = strtolower(basename($_SERVER['SCRIPT_FILENAME'] ?? ''));
     if (($telegram['restrict_staff_on_public_url'] ?? true) && $throughTunnel
-        && in_array($route, ['admin.php', 'admin-students.php', 'teacher.php', 'results.php'], true)) {
+        && in_array($route, ['admin.php', 'admin-students.php', 'teacher.php', 'results.php', 'teacher-quizzes.php'], true)) {
         http_response_code(403);
         exit;
     }

@@ -36,6 +36,7 @@ trap 'rm -f -- "$archive"' EXIT
 git --git-dir="$REPO_DIR" archive --format=tar --output="$archive" "$revision" -- \
     .htaccess app assets database config.example.php \
     index.php teacher.php results.php admin.php admin-students.php student-account.php \
+    quiz.php teacher-quizzes.php \
     telegram-webhook.php telegram-registration.php telegram-login.php
 
 if [[ ! -f "$DEPLOY_DIR/deployed-revision" ]]; then
