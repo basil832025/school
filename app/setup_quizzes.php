@@ -17,15 +17,25 @@ if (!$checkOnly) {
         }
     }
 
-    // Existing installations used a unique quiz_id, allowing only one room per quiz.
-    $legacyIndex = query("SELECT INDEX_NAME FROM information_schema.STATISTICS
-        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quiz_games' AND COLUMN_NAME='quiz_id' AND NON_UNIQUE=0")->fetchColumn();
-    if ($legacyIndex !== false) {
+}
+
+// The original schema used a unique quiz_id, allowing only one room per quiz.
+$legacyIndexes = query("SELECT INDEX_NAME FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quiz_games' AND NON_UNIQUE=0
+    GROUP BY INDEX_NAME HAVING COUNT(*)=1 AND MAX(COLUMN_NAME)='quiz_id'")->fetchAll(PDO::FETCH_COLUMN);
+if (!$checkOnly) {
+    if ($legacyIndexes) {
         if (!query("SELECT 1 FROM information_schema.STATISTICS
-            WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quiz_games' AND INDEX_NAME='quiz_games_quiz_id'")->fetchColumn()) {
-            db()->exec('ALTER TABLE quiz_games ADD INDEX quiz_games_quiz_id (quiz_id)');
+            WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quiz_games' AND NON_UNIQUE=1
+            AND SEQ_IN_INDEX=1 AND COLUMN_NAME='quiz_id'")->fetchColumn()) {
+            $lookupIndex = in_array('quiz_games_quiz_id', $legacyIndexes, true)
+                ? 'quiz_games_quiz_lookup' : 'quiz_games_quiz_id';
+            db()->exec('ALTER TABLE quiz_games ADD INDEX ' . $lookupIndex . ' (quiz_id)');
         }
-        db()->exec('ALTER TABLE quiz_games DROP INDEX `' . str_replace('`', '``', $legacyIndex) . '`');
+        foreach ($legacyIndexes as $index) {
+            db()->exec('ALTER TABLE quiz_games DROP INDEX `' . str_replace('`', '``', $index) . '`');
+        }
+        $legacyIndexes = [];
     }
     db()->exec('INSERT IGNORE INTO quiz_classes (quiz_id,class_id) SELECT id,class_id FROM quizzes');
 }
@@ -50,6 +60,9 @@ foreach ($columns as $column) {
 
 fwrite(STDOUT, 'Database: ' . query('SELECT DATABASE()')->fetchColumn() . PHP_EOL);
 $problems = [];
+foreach ($legacyIndexes as $index) {
+    $problems[] = 'Legacy unique index on quiz_games.quiz_id (' . $index . '). Run php app/setup_quizzes.php without --check.';
+}
 foreach ($required as $table => $fields) {
     if (!isset($actual[$table])) {
         $problems[] = 'Missing table: ' . $table;

@@ -3,8 +3,12 @@ declare(strict_types=1);
 
 function quizCode(mixed $code): ?string
 {
-    return is_string($code) && preg_match('/^(?:[0-9]{4}|[A-Fa-f0-9]{8})$/D', trim($code))
-        ? strtoupper(trim($code)) : null;
+    if (!is_string($code)) {
+        return null;
+    }
+    $code = preg_replace('/^\s+|\s+$/u', '', $code);
+    return $code !== null && preg_match('/^(?:[0-9]{4}|[A-Fa-f0-9]{8})$/D', $code)
+        ? strtoupper($code) : null;
 }
 
 function quizCheckCsrf(): void
@@ -51,7 +55,9 @@ function quizTeacherError(Throwable $error, string $action): string
         1205, 1213 => 'Одночасне оновлення заблокувало цю дію. Повторіть спробу.',
         1040, 2002, 2003, 2006, 2013 => 'Зв’язок із базою даних перервався. Оновіть сторінку й перевірте стан вікторини перед повторною спробою.',
         1451, 1452 => 'Пов’язані дані змінилися. Оновіть сторінку й перевірте вибрані класи, предмет або кімнату.',
-        1062 => 'У базі вже є запис із таким ідентифікатором. Оновіть сторінку й перевірте, чи створено запис.',
+        1062 => $action === 'open' && preg_match("/for key '(?:[a-z0-9_]+\\.)*(?:quiz_id|quiz_games_quiz_id)'$/i", $databaseMessage)
+            ? 'Стара схема бази дозволяє лише одну кімнату на вікторину. Попросіть адміністратора виконати php app/setup_quizzes.php і повторіть відкриття кімнати.'
+            : 'У базі вже є запис із таким ідентифікатором. Оновіть сторінку й перевірте, чи створено запис.',
         default => 'Сервер не зміг завершити дію. Передайте код помилки адміністратору.',
     };
     return $operation . ' ' . $reason . ' Код помилки ' . $reference . '.';
