@@ -13,6 +13,15 @@ function quizState(string $code, bool $staff, int $account): array
         }
         $rounds = query('SELECT * FROM quiz_rounds WHERE game_id=? ORDER BY id', [$id])->fetchAll();
         $round = $rounds ? $rounds[array_key_last($rounds)] : null;
+        if ($member) {
+            $member['assigned'] = $member['team'] !== null;
+            if ($game['status'] === 'finished' && $round) {
+                $member['team'] = query('SELECT team FROM quiz_round_players WHERE round_id=? AND student_id=?',
+                    [$round['id'], $account])->fetchColumn() ?: $member['team'];
+            } elseif (!$game['show_player_team'] && $game['status'] !== 'finished') {
+                unset($member['team']);
+            }
+        }
         $now = quizClock();
         $scores = array_fill(1, (int) $game['team_count'], 0);
         $published = 0;
@@ -73,8 +82,10 @@ function quizRoundState(array $game, array $round, bool $staff, int $account, in
         'remaining' => max(0, (int) $round['deadline'] - $now),
         'prompt' => $question['prompt'], 'image' => $question['image_url'], 'options' => quizJson($question['options']),
         'multiple' => count($correct) > 1, 'answered' => (bool) ($own['answered'] ?? false),
-        'team' => $own['team'] ?? null,
     ];
+    if ($game['show_player_team'] || $game['status'] === 'finished') {
+        $result['team'] = $own['team'] ?? null;
+    }
     if ($staff || $round['status'] === 'published') {
         $result += ['correct' => $correct, 'explanation' => $question['explanation'],
             'explanationImage' => $question['explanation_image_url'],

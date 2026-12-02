@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS quizzes (
  distribution ENUM('random','balanced','manual') NOT NULL,
  seconds SMALLINT UNSIGNED NOT NULL DEFAULT 30,
  tie_rule ENUM('leaders','single') NOT NULL DEFAULT 'leaders',
+ show_player_team BOOLEAN NOT NULL DEFAULT TRUE,
  FOREIGN KEY (teacher_id) REFERENCES teachers(id),
  FOREIGN KEY (class_id) REFERENCES classes(id),
  FOREIGN KEY (subject_id) REFERENCES subjects(id)

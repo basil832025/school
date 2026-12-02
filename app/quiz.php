@@ -125,7 +125,7 @@ function quizSettings(): array
         throw new DomainException('Введіть назву вікторини довжиною до 150 символів.');
     }
     return [$subject, trim($title), quizInt('teams', 2, 20), quizChoice('distribution', ['random','balanced','manual']),
-        quizInt('seconds', 1, 3600), quizChoice('tie_rule', ['leaders','single'])];
+        quizInt('seconds', 1, 3600), quizChoice('tie_rule', ['leaders','single']), quizInt('show_player_team', 0, 1)];
 }
 
 function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths): int
@@ -133,8 +133,8 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
     return quizTransaction(function () use ($action, $teacherId, &$uploadedPaths) {
         if ($action === 'create') {
             $classes = selectedClasses();
-            query('INSERT INTO quizzes (teacher_id,class_id,subject_id,title,team_count,distribution,seconds,tie_rule)
-                VALUES (?,?,?,?,?,?,?,?)', [$teacherId, $classes[0], ...quizSettings()]);
+            query('INSERT INTO quizzes (teacher_id,class_id,subject_id,title,team_count,distribution,seconds,tie_rule,show_player_team)
+                VALUES (?,?,?,?,?,?,?,?,?)', [$teacherId, $classes[0], ...quizSettings()]);
             $id = (int) db()->lastInsertId();
             quizSaveClasses($id, $classes);
             return $id;
@@ -174,7 +174,7 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
             if ($lastGame && $lastGame !== 'finished') {
                 throw new DomainException('Завершіть поточну гру, щоб змінити налаштування наступної кімнати.');
             }
-            query('UPDATE quizzes SET subject_id=?,title=?,team_count=?,distribution=?,seconds=?,tie_rule=? WHERE id=?',
+            query('UPDATE quizzes SET subject_id=?,title=?,team_count=?,distribution=?,seconds=?,tie_rule=?,show_player_team=? WHERE id=?',
                 [...quizSettings(), $id]);
             return $id;
         }
@@ -375,7 +375,7 @@ function quizUpload(string $field, array &$uploadedPaths): ?string
 
 function quizGame(string $code, bool $staff, int $account, bool $lock = false): array
 {
-    $game = query('SELECT g.*, q.title,q.teacher_id,q.subject_id,q.distribution,q.seconds,q.tie_rule,
+    $game = query('SELECT g.*, q.title,q.teacher_id,q.subject_id,q.distribution,q.seconds,q.tie_rule,q.show_player_team,
         (SELECT COUNT(*) FROM quiz_teams t WHERE t.game_id=g.id) AS team_count
         FROM quiz_games g JOIN quizzes q ON q.id=g.quiz_id WHERE g.code=?' . ($lock ? ' FOR UPDATE' : ''), [$code])->fetch();
     if (!$game || ($staff && (int) $game['teacher_id'] !== $account)) {
@@ -543,7 +543,7 @@ function quizStudentAction(array $game, ?array $round, array $student, string $a
         throw new DomainException('Спочатку приєднайтесь до вікторини.');
     }
     if ($action === 'ready' && $game['status'] === 'lobby' && $player['team']) {
-        if ((int) $player['team'] !== quizInt('team', 1, (int) $game['team_count'])) {
+        if ($game['show_player_team'] && (int) $player['team'] !== quizInt('team', 1, (int) $game['team_count'])) {
             throw new DomainException('Команду змінено. Підтвердьте готовність для нової команди.');
         }
         query('UPDATE quiz_players SET ready=1 WHERE game_id=? AND student_id=?', [$id, $studentId]);

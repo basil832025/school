@@ -205,12 +205,13 @@ function drawLobby(member) {
     const panel = element('section', undefined, 'quiz-panel');
     panel.append(element('h2', 'Очікування початку'));
     if (!member) return panel;
-    if (!member.team) {
+    if (!member.assigned) {
         panel.append(element('p', 'Учитель ще не призначив вам команду.'));
     } else {
-        panel.append(element('p', 'Ваша команда — ' + teamName(member.team)));
+        panel.append(element('p', member.team ? 'Ваша команда — ' + teamName(member.team)
+            : 'Команду призначено. Ви дізнаєтеся її після завершення гри.'));
         panel.append(Number(member.ready) ? element('p', 'Готовність підтверджено.')
-            : actionButton('Готовий', 'ready', { team: member.team }));
+            : actionButton('Готовий', 'ready', member.team ? { team: member.team } : {}));
     }
     return panel;
 }
@@ -302,6 +303,7 @@ function drawReport(state) {
 function finalScreen(state) {
     const panel = element('section', undefined, 'quiz-panel');
     panel.append(element('h2', 'Вікторину завершено'));
+    if (state.member?.team) panel.append(element('p', 'Ваша команда — ' + teamName(state.member.team)));
     if (!state.published) {
         panel.append(element('p', 'Зіграних турів немає.'));
         return panel;
