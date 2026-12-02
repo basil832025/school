@@ -84,8 +84,10 @@ async function act(action, form, values = {}) {
     for (const [key, value] of Object.entries(values)) data.set(key, value);
     try {
         await request(data);
+        return true;
     } catch (error) {
         showError(error.name === 'TimeoutError' ? 'Сервер не підтвердив дію. Перевірте стан і повторіть за потреби.' : error.message);
+        return false;
     } finally {
         busy = false;
         await refresh();
@@ -213,9 +215,33 @@ function drawLobby(member, showPlayerTeam) {
         const label = element('label', 'Команда учня');
         label.append(visibility);
         const settings = element('div', undefined, 'quiz-actions');
-        settings.append(label, button('Зберегти для цієї кімнати', () =>
-            act('team_visibility', null, { show_player_team: visibility.value })));
-        panel.append(settings);
+        const savedMode = element('p', showPlayerTeam
+            ? 'Поточне налаштування — команда видима під час гри.'
+            : 'Поточне налаштування — команда прихована до завершення гри.', 'hint');
+        const feedback = element('p', '', 'hint');
+        feedback.setAttribute('role', 'status');
+        feedback.dataset.teamVisibilityFeedback = '';
+        const save = button('Зберегти для цієї кімнати', async () => {
+            if (busy || finished) return;
+            save.disabled = true;
+            visibility.disabled = true;
+            feedback.textContent = 'Зберігаємо…';
+            try {
+                const confirmed = await act('team_visibility', null, { show_player_team: visibility.value });
+                const currentFeedback = screen.querySelector('[data-team-visibility-feedback]');
+                if (currentFeedback) {
+                    currentFeedback.textContent = confirmed ? 'Налаштування збережено.' : 'Збереження не підтверджено.';
+                }
+            } finally {
+                save.disabled = false;
+                visibility.disabled = false;
+            }
+        });
+        visibility.addEventListener('change', () => {
+            feedback.textContent = visibility.value === (showPlayerTeam ? '1' : '0') ? '' : 'Зміну ще не збережено.';
+        });
+        settings.append(label, save);
+        panel.append(settings, savedMode, feedback);
         return panel;
     }
     if (!member) return panel;
