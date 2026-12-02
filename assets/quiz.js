@@ -167,8 +167,10 @@ function roundResult(round) {
     if (round.explanationImage) nodes.push(image(round.explanationImage, 'Зображення до пояснення'));
     const points = round.points !== null;
     const rows = Object.entries(round.counts).map(([team, count]) =>
-        [teamName(team), count.correct + ' із ' + count.total, ...(points ? [round.points[team]] : [])]);
-    nodes.push(table(['Команда', 'Правильні відповіді', ...(points ? ['Бали за тур'] : [])], rows, 'Результати туру'));
+        [teamName(team), count.correct + ' із ' + count.total, count.total - count.correct,
+            ...(points ? [round.points[team]] : [])]);
+    nodes.push(table(['Команда', 'Правильні відповіді', 'Неправильні або пропущені',
+        ...(points ? ['Бали за тур'] : [])], rows, 'Результати туру'));
     return nodes;
 }
 

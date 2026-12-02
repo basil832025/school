@@ -435,19 +435,18 @@ function quizPoints(array $game, array $players): array
 {
     $teams = quizCounts((int) $game['team_count'], $players);
     $points = array_fill_keys(array_keys($teams), 0);
-    $best = ['correct' => 0, 'total' => 1];
+    $fewestMisses = PHP_INT_MAX;
     $leaders = [];
     foreach ($teams as $number => $team) {
         if ($team['correct'] === 0) {
             continue;
         }
-        // Compare fractions exactly so equivalent results tie regardless of team size.
-        $comparison = ($team['correct'] * $best['total']) <=> ($best['correct'] * $team['total']);
-        if ($comparison > 0) {
-            $best = $team;
+        $misses = $team['total'] - $team['correct'];
+        if ($misses < $fewestMisses) {
+            $fewestMisses = $misses;
             $leaders = [];
         }
-        if ($comparison >= 0) {
+        if ($misses === $fewestMisses) {
             $leaders[] = $number;
         }
     }
