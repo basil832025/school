@@ -20,6 +20,10 @@ if (!$checkOnly) {
         WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quizzes' AND COLUMN_NAME='show_player_team'")->fetchColumn()) {
         db()->exec('ALTER TABLE quizzes ADD COLUMN show_player_team BOOLEAN NOT NULL DEFAULT TRUE');
     }
+    if (!query("SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='quiz_games' AND COLUMN_NAME='show_player_team_override'")->fetchColumn()) {
+        db()->exec('ALTER TABLE quiz_games ADD COLUMN show_player_team_override BOOLEAN DEFAULT NULL');
+    }
 }
 
 // The original schema used a unique quiz_id, allowing only one room per quiz.
@@ -47,7 +51,7 @@ $required = [
     'quizzes' => 'id teacher_id class_id subject_id title team_count distribution seconds tie_rule show_player_team',
     'quiz_classes' => 'quiz_id class_id',
     'quiz_questions' => 'id quiz_id prompt options correct image_url explanation explanation_image_url',
-    'quiz_games' => 'id quiz_id code status',
+    'quiz_games' => 'id quiz_id code status show_player_team_override',
     'quiz_teams' => 'game_id number',
     'quiz_players' => 'game_id student_id name team ready',
     'quiz_rounds' => 'id game_id question_id deadline status points',

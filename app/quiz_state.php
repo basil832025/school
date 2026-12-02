@@ -43,6 +43,9 @@ function quizState(string $code, bool $staff, int $account): array
             }
         }
         if ($staff) {
+            if ($game['status'] === 'lobby') {
+                $state['showPlayerTeam'] = (bool) $game['show_player_team'];
+            }
             $state['distribution'] = $game['distribution'];
             $state['players'] = quizPlayers($id);
             $state['questions'] = $game['status'] === 'finished' ? [] : query('SELECT id,prompt FROM quiz_questions

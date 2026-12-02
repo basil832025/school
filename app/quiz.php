@@ -375,7 +375,8 @@ function quizUpload(string $field, array &$uploadedPaths): ?string
 
 function quizGame(string $code, bool $staff, int $account, bool $lock = false): array
 {
-    $game = query('SELECT g.*, q.title,q.teacher_id,q.subject_id,q.distribution,q.seconds,q.tie_rule,q.show_player_team,
+    $game = query('SELECT g.*, q.title,q.teacher_id,q.subject_id,q.distribution,q.seconds,q.tie_rule,
+        COALESCE(g.show_player_team_override,q.show_player_team) AS show_player_team,
         (SELECT COUNT(*) FROM quiz_teams t WHERE t.game_id=g.id) AS team_count
         FROM quiz_games g JOIN quizzes q ON q.id=g.quiz_id WHERE g.code=?' . ($lock ? ' FOR UPDATE' : ''), [$code])->fetch();
     if (!$game || ($staff && (int) $game['teacher_id'] !== $account)) {
@@ -589,6 +590,13 @@ function quizTeacherAction(array $game, ?array $round, string $action): void
                 query("UPDATE quiz_rounds SET status='interrupted' WHERE id=?", [$round['id']]);
             }
             query("UPDATE quiz_games SET status='finished' WHERE id=?", [$id]);
+            return;
+        case 'team_visibility':
+            if (!$lobby) {
+                throw new DomainException('Видимість команд можна змінити лише до першого туру.');
+            }
+            query('UPDATE quiz_games SET show_player_team_override=? WHERE id=?',
+                [quizInt('show_player_team', 0, 1), $id]);
             return;
         case 'distribute':
             if ($lobby) {

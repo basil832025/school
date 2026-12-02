@@ -201,9 +201,23 @@ function drawRound(round) {
     return panel;
 }
 
-function drawLobby(member) {
+function drawLobby(member, showPlayerTeam) {
     const panel = element('section', undefined, 'quiz-panel');
     panel.append(element('h2', 'Очікування початку'));
+    if (staff) {
+        const visibility = picker([
+            ['1', 'Показувати під час гри'],
+            ['0', 'Приховувати до завершення гри'],
+        ], '', 'Команда учня');
+        visibility.value = showPlayerTeam ? '1' : '0';
+        const label = element('label', 'Команда учня');
+        label.append(visibility);
+        const settings = element('div', undefined, 'quiz-actions');
+        settings.append(label, button('Зберегти для цієї кімнати', () =>
+            act('team_visibility', null, { show_player_team: visibility.value })));
+        panel.append(settings);
+        return panel;
+    }
     if (!member) return panel;
     if (!member.assigned) {
         panel.append(element('p', 'Учитель ще не призначив вам команду.'));
@@ -335,7 +349,8 @@ function drawState(state, started) {
         if (staff) report.replaceChildren(drawReport(state));
         return;
     }
-    render(screen, round ? visibleRound : { status, member }, () => [round ? drawRound(visibleRound) : drawLobby(member)]);
+    render(screen, round ? visibleRound : { status, member, showPlayerTeam: state.showPlayerTeam },
+        () => [round ? drawRound(visibleRound) : drawLobby(member, state.showPlayerTeam)]);
     if (staff) {
         render(controlActions, [status, round?.id, round?.status, state.questions], () => drawStaffControls(state));
         render(roster, [status, state.players], () => [drawRoster(state)]);

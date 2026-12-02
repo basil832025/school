@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS quiz_games (
  quiz_id INT UNSIGNED NOT NULL,
  code CHAR(8) NOT NULL UNIQUE,
  status ENUM('lobby','playing','finished') NOT NULL DEFAULT 'lobby',
+ show_player_team_override BOOLEAN DEFAULT NULL,
  KEY quiz_games_quiz_id (quiz_id),
  FOREIGN KEY (quiz_id) REFERENCES quizzes(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
