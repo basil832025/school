@@ -9,4 +9,4 @@
     <div id="quiz-controls"></div>
     <div id="quiz-report"></div>
 </div>
-<script src="assets/quiz.js" defer></script>
+<script src="assets/quiz.js?v=<?= e(substr(hash_file('sha256', dirname(__DIR__) . '/assets/quiz.js'), 0, 12)) ?>" defer></script>
