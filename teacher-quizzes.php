@@ -52,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['quiz_notice'] = 'Налаштування вікторини збережено.';
         }
         redirect('teacher-quizzes.php?id=' . $id
-            . (in_array($action, ['save_classes', 'save_settings'], true) && $viewGame ? '&game=' . $viewGame : ''));
+            . (in_array($action, ['save_classes', 'save_settings', 'recount'], true) && $viewGame ? '&game=' . $viewGame : ''));
     } catch (Throwable $problem) {
         foreach ($uploads as $file) {
             @unlink($file);
@@ -169,6 +169,22 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
         </form>
     <?php endif ?>
     <p>Код кімнати <strong class="quiz-code"><?= e($game['code']) ?></strong> · <a href="quiz.php?code=<?= e($game['code']) ?>">Посилання для учнів</a></p>
+    <?php if ($game['status'] === 'finished'): ?>
+        <details class="quiz-panel" <?= ($_POST['action'] ?? '') === 'recount' ? 'open' : '' ?>>
+            <summary>Перерахувати бали цієї гри</summary>
+            <form method="post" class="quiz-form">
+                <?= csrf() ?>
+                <input type="hidden" name="quiz_id" value="<?= e($id) ?>">
+                <input type="hidden" name="game_id" value="<?= e($game['id']) ?>">
+                <label>Правило нічиєї<select name="tie_rule">
+                    <option value="leaders">Бал кожному лідеру</option>
+                    <option value="single" <?= $draft['tie_rule'] === 'single' ? 'selected' : '' ?>>Бал лише за одноосібну перемогу</option>
+                </select></label>
+                <label class="quiz-inline-checkbox"><input type="checkbox" name="confirm_recount" value="1" required> Підтверджую перерахунок усіх опублікованих турів цієї гри</label>
+                <div><button name="action" value="recount">Перерахувати бали</button></div>
+            </form>
+        </details>
+    <?php endif ?>
     <?php $code = $game['code']; require __DIR__ . '/app/quiz_live_view.php'; ?>
 <?php elseif ($draft): ?>
     <section class="quiz-panel" id="quiz-import">

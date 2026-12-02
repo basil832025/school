@@ -36,6 +36,7 @@ function quizTeacherError(Throwable $error, string $action): string
         'replace_questions' => 'Не вдалося замінити запитання.',
         'delete_question' => 'Не вдалося видалити запитання.',
         'open' => 'Не вдалося відкрити кімнату.',
+        'recount' => 'Не вдалося перерахувати бали.',
         'next' => 'Не вдалося почати тур.',
         'publish' => 'Не вдалося показати правильну відповідь.',
         'finish' => 'Не вдалося завершити вікторину.',
@@ -142,6 +143,23 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
         $quiz = query('SELECT * FROM quizzes WHERE id = ? AND teacher_id = ? FOR UPDATE', [$id, $teacherId])->fetch();
         if (!$quiz) {
             throw new DomainException('Вікторина недоступна.');
+        }
+        if ($action === 'recount') {
+            if (($_POST['confirm_recount'] ?? '') !== '1') {
+                throw new DomainException('Підтвердьте перерахунок балів завершеної гри.');
+            }
+            $gameId = quizInt('game_id', 1, PHP_INT_MAX);
+            $code = query("SELECT code FROM quiz_games WHERE id=? AND quiz_id=? AND status='finished'",
+                [$gameId, $id])->fetchColumn();
+            if (!$code) {
+                throw new DomainException('Вибрана завершена кімната недоступна.');
+            }
+            $game = quizGame($code, true, $teacherId, true);
+            $game['tie_rule'] = quizChoice('tie_rule', ['leaders', 'single']);
+            $_SESSION['quiz_notice'] = quizRecountPublished($game, true)
+                ? 'Бали опублікованих турів перераховано.'
+                : 'Бали вже відповідають обраному правилу.';
+            return $id;
         }
         if ($action === 'save_classes') {
             quizSaveClasses($id, selectedClasses());
@@ -456,6 +474,26 @@ function quizPoints(array $game, array $players): array
         }
     }
     return $points;
+}
+
+// Call within a transaction after locking the room.
+function quizRecountPublished(array $game, bool $apply): array
+{
+    $rounds = query("SELECT id,points FROM quiz_rounds WHERE game_id=? AND status='published' ORDER BY id",
+        [$game['id']])->fetchAll();
+    $changes = [];
+    foreach ($rounds as $index => $round) {
+        $before = quizJson($round['points']);
+        $after = quizPoints($game, quizRoundPlayers((int) $round['id']));
+        if ($before === $after) {
+            continue;
+        }
+        $changes[] = [$index + 1, $before, $after];
+        if ($apply) {
+            query('UPDATE quiz_rounds SET points=? WHERE id=?', [json_encode($after, JSON_THROW_ON_ERROR), $round['id']]);
+        }
+    }
+    return $changes;
 }
 
 function quizLiveAction(string $code, bool $staff, array $account, string $action): void

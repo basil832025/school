@@ -27,26 +27,15 @@ try {
             throw new DomainException('This room is still in the lobby and has no published rounds.');
         }
         $game['tie_rule'] = $tieRule ?? $game['tie_rule'];
-        $rounds = query("SELECT id,points FROM quiz_rounds WHERE game_id=? AND status='published' ORDER BY id",
-            [$game['id']])->fetchAll();
-        $lines = [];
-        foreach ($rounds as $index => $round) {
-            $before = quizJson($round['points']);
-            $after = quizPoints($game, quizRoundPlayers((int) $round['id']));
-            if ($before === $after) {
-                continue;
-            }
-            $lines[] = sprintf('Round %d: %s -> %s', $index + 1, implode(':', $before), implode(':', $after));
-            if ($apply) {
-                query('UPDATE quiz_rounds SET points=? WHERE id=?', [json_encode($after, JSON_THROW_ON_ERROR), $round['id']]);
-            }
-        }
-        return [$game, $lines];
+        return [$game, quizRecountPublished($game, $apply)];
     });
     printf("Room %s — %s (%s). Tie rule: %s%s.%s", $code, $game['title'], $game['status'],
         $game['tie_rule'], $tieRule === null ? ' (current quiz setting)' : ' (specified)', PHP_EOL);
-    echo $changes ? implode(PHP_EOL, $changes) . PHP_EOL : "No points need to change.\n";
-    echo $apply ? "Changes saved.\n" : "Preview only. Add --apply to save the changes.\n";
+    foreach ($changes as [$number, $before, $after]) {
+        printf("Round %d: %s -> %s%s", $number, implode(':', $before), implode(':', $after), PHP_EOL);
+    }
+    echo !$changes ? "No points need to change.\n"
+        : ($apply ? "Changes saved.\n" : "Preview only. Add --apply to save the changes.\n");
 } catch (Throwable $error) {
     fwrite(STDERR, $error->getMessage() . PHP_EOL);
     exit(1);
