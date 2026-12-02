@@ -433,10 +433,30 @@ function quizCounts(int $count, array $players): array
 
 function quizPoints(array $game, array $players): array
 {
-    $correct = array_map(static fn($team) => $team['correct'], quizCounts((int) $game['team_count'], $players));
-    $max = max($correct);
-    $leaders = count(array_filter($correct, static fn($count) => $count === $max));
-    return array_map(static fn($count) => (int) ($max > 0 && $count === $max && ($leaders === 1 || $game['tie_rule'] === 'leaders')), $correct);
+    $teams = quizCounts((int) $game['team_count'], $players);
+    $points = array_fill_keys(array_keys($teams), 0);
+    $best = ['correct' => 0, 'total' => 1];
+    $leaders = [];
+    foreach ($teams as $number => $team) {
+        if ($team['correct'] === 0) {
+            continue;
+        }
+        // Compare fractions exactly so equivalent results tie regardless of team size.
+        $comparison = ($team['correct'] * $best['total']) <=> ($best['correct'] * $team['total']);
+        if ($comparison > 0) {
+            $best = $team;
+            $leaders = [];
+        }
+        if ($comparison >= 0) {
+            $leaders[] = $number;
+        }
+    }
+    if (count($leaders) === 1 || $game['tie_rule'] === 'leaders') {
+        foreach ($leaders as $number) {
+            $points[$number] = 1;
+        }
+    }
+    return $points;
 }
 
 function quizLiveAction(string $code, bool $staff, array $account, string $action): void
