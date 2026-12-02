@@ -349,8 +349,22 @@ function finalScreen(state) {
         return panel;
     }
     const max = Math.max(...Object.values(state.scores));
-    const leaders = Object.keys(state.scores).filter(team => state.scores[team] === max).map(teamName);
-    panel.append(element('p', (leaders.length === 1 ? 'Переможець — ' : 'Перше місце поділили ') + leaders.join(', ')));
+    const leaders = Object.keys(state.scores).filter(team => state.scores[team] === max);
+    if (state.member?.team) {
+        const first = leaders.includes(String(state.member.team));
+        const [style, title, message] = !first
+            ? ['encourage', 'Цього разу ваша команда поступилася',
+                'Дякуємо за гру! Ви талановиті й допитливі. Беріть із собою нові знання й сміливо пробуйте знову!']
+            : leaders.length === 1
+                ? ['win', 'Ваша команда перемогла!',
+                    'Ви чудово зіграли разом. Зберігайте цікавість і сміливо беріться за нові виклики!']
+                : ['tie', 'Ваша команда розділила перше місце!',
+                    'Ви чудово попрацювали разом. Продовжуйте дивувати одне одного знаннями!'];
+        const result = element('div', undefined, 'quiz-finale quiz-finale-' + style);
+        result.append(element('h3', title), element('p', message));
+        panel.append(result);
+    }
+    panel.append(element('p', (leaders.length === 1 ? 'Переможець — ' : 'Перше місце поділили ') + leaders.map(teamName).join(', ')));
     return panel;
 }
 

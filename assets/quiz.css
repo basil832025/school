@@ -19,6 +19,12 @@
 .quiz-score { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .75rem; }
 .quiz-score-team { display: grid; justify-items: center; gap: .15rem; padding: .85rem; border-radius: 10px; background: hsl(var(--team-hue) 57% 93%); color: hsl(var(--team-hue) 75% 23%); }
 .quiz-score-team strong { font-size: clamp(2.25rem, 8vw, 4.5rem); font-variant-numeric: tabular-nums; line-height: 1.15; }
+.quiz-finale { padding: clamp(1rem, 3vw, 1.75rem); border-radius: 12px; }
+.quiz-finale-win { background: linear-gradient(110deg, #ffedb0, #fff8e1); color: #623600; }
+.quiz-finale-tie { background: linear-gradient(110deg, #e0d6ff, #f4efff); color: #3e287e; }
+.quiz-finale-encourage { background: linear-gradient(110deg, #d0f2ee, #eaf9f7); color: #124b47; }
+.quiz-finale h3 { margin: 0 0 .5rem; font-size: clamp(1.4rem, 4vw, 2.2rem); line-height: 1.2; }
+.quiz-finale p { margin: 0; }
 .quiz-clock { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .quiz-question { font-size: clamp(1.25rem, 4vw, 1.85rem); font-weight: 700; }
 .quiz-text { white-space: pre-wrap; overflow-wrap: anywhere; }
