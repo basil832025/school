@@ -36,6 +36,10 @@ function teamName(team) {
     return 'Команда ' + team;
 }
 
+function colorTeam(node, team) {
+    node.style.setProperty('--team-hue', String((Number(team) * 137 + 75) % 360));
+}
+
 function showError(message) {
     errorBox.textContent = message;
     errorBox.hidden = !message;
@@ -336,13 +340,34 @@ function drawReport(state) {
     const section = element('section', undefined, 'quiz-panel');
     const finished = state.status === 'finished';
     const headers = ['Учень', 'Правильно', 'Неправильно', 'Без відповіді'];
-    if (finished) headers.push('Оцінка');
+    const lastTeams = new Map();
+    const teamPlaces = new Map();
+    if (finished) {
+        headers.splice(1, 0, 'Команда', 'Місце команди');
+        headers.push('Оцінка');
+        for (const player of state.players) lastTeams.set(String(player.student_id), player.team);
+        for (const round of state.history) {
+            for (const player of round.players) lastTeams.set(String(player.student_id), player.team);
+        }
+        if (state.published) {
+            const scores = Object.values(state.scores);
+            for (const [team, points] of Object.entries(state.scores)) {
+                teamPlaces.set(team, 1 + scores.filter(score => score > points).length);
+            }
+        }
+    }
     const rows = state.stats.map(row => {
         const correct = Number(row.correct);
         const incorrect = Number(row.incorrect);
         const missing = Number(row.missing);
         const cells = [row.name, correct, incorrect, missing];
-        if (finished) cells.push(quizGrade(correct, incorrect, missing));
+        if (finished) {
+            const team = lastTeams.get(String(row.student_id));
+            const badge = team ? element('span', teamName(team), 'quiz-team-badge') : '—';
+            if (team) colorTeam(badge, team);
+            cells.splice(1, 0, badge, teamPlaces.get(String(team)) ?? '—');
+            cells.push(quizGrade(correct, incorrect, missing));
+        }
         return cells;
     });
     const statistics = table(headers, rows, 'Зараховані тури');
@@ -396,7 +421,7 @@ function drawState(state, started) {
     const visibleRound = round ? { ...round, remaining: undefined } : null;
     render(scoreboard, scores, () => Object.entries(scores).map(([team, points]) => {
         const card = element('div', undefined, 'quiz-score-team');
-        card.style.setProperty('--team-hue', String((Number(team) * 137 + 75) % 360));
+        colorTeam(card, team);
         card.append(element('span', teamName(team)), element('strong', points));
         return card;
     }));

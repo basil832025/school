@@ -124,7 +124,7 @@ $submittedClasses = is_array($_POST['classes'] ?? null) ? $_POST['classes'] : []
 
 pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes');
 ?>
-<link rel="stylesheet" href="assets/quiz.css">
+<link rel="stylesheet" href="assets/quiz.css?v=<?= e(filemtime(__DIR__ . '/assets/quiz.css')) ?>">
 <main class="quiz-shell">
 <?php if ($error || $loadError): ?><p class="quiz-error" role="alert"><?= e($error ?: $loadError) ?></p><?php endif ?>
 <?php if ($notice): ?><p class="quiz-panel" role="status"><?= e($notice) ?></p><?php endif ?>
