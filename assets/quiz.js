@@ -329,7 +329,7 @@ function drawRoster(state) {
 function quizGrade(correct, incorrect, missing) {
     const mistakes = incorrect + missing;
     if (correct + mistakes === 0) return '—';
-    return mistakes === 0 ? 12 : Math.max(1, 11 - Math.floor(mistakes / 2));
+    return Math.max(1, 11 - Math.floor(mistakes / 2));
 }
 
 function drawReport(state) {
