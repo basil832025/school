@@ -7,7 +7,7 @@ function tableSortValue(cell) {
     return number ? Number(number[1].replace(',', '.')) : text;
 }
 
-for (const table of document.querySelectorAll('table[data-sortable]')) {
+function enableTableSort(table, defaultColumn = null) {
     const headers = [...table.tHead.rows[0].cells];
     const body = table.tBodies[0];
     const originalRows = [...body.rows];
@@ -59,5 +59,11 @@ for (const table of document.querySelectorAll('table[data-sortable]')) {
     const saved = history.state?.[stateKey];
     if (saved && headers[saved[0]]?.querySelector('button') && [1, -1].includes(saved[1])) {
         sortRows(...saved);
+    } else if (defaultColumn !== null) {
+        sortRows(defaultColumn, 1);
     }
+}
+
+for (const table of document.querySelectorAll('table[data-sortable]')) {
+    enableTableSort(table);
 }

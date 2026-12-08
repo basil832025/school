@@ -326,11 +326,33 @@ function drawRoster(state) {
     return section;
 }
 
+function quizGrade(correct, incorrect, missing) {
+    const mistakes = incorrect + missing;
+    if (correct + mistakes === 0) return '—';
+    return mistakes === 0 ? 12 : Math.max(1, 11 - Math.floor(mistakes / 2));
+}
+
 function drawReport(state) {
     const section = element('section', undefined, 'quiz-panel');
-    section.append(element('h2', 'Статистика учнів'),
-        table(['Учень', 'Правильно', 'Неправильно', 'Без відповіді'], state.stats.map(row =>
-            [row.name, Number(row.correct), Number(row.incorrect), Number(row.missing)]), 'Зараховані тури'));
+    const finished = state.status === 'finished';
+    const headers = ['Учень', 'Правильно', 'Неправильно', 'Без відповіді'];
+    if (finished) headers.push('Оцінка');
+    const rows = state.stats.map(row => {
+        const correct = Number(row.correct);
+        const incorrect = Number(row.incorrect);
+        const missing = Number(row.missing);
+        const cells = [row.name, correct, incorrect, missing];
+        if (finished) cells.push(quizGrade(correct, incorrect, missing));
+        return cells;
+    });
+    const statistics = table(headers, rows, 'Зараховані тури');
+    if (finished) {
+        const results = statistics.querySelector('table');
+        results.classList.add('results-table');
+        results.dataset.sortable = 'quiz-stats';
+        enableTableSort(results, 0);
+    }
+    section.append(element('h2', 'Статистика учнів'), statistics);
     for (const played of state.history || []) {
         const details = element('details');
         details.append(element('summary', 'Тур ' + played.number + ' · ' + played.prompt
