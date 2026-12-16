@@ -14,6 +14,7 @@ $teacherId = (int) $teacher['id'];
 $id = max(0, (int) ($_GET['id'] ?? 0));
 $studentId = max(0, (int) ($_GET['student'] ?? 0));
 $new = ($_GET['new'] ?? '') === '1';
+$imported = false;
 $error = '';
 $work = $student = null;
 $submission = $students = $classes = $assigned = $list = [];
@@ -35,7 +36,11 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         workCsrf();
         $action = $_POST['action'] ?? '';
-        if ($action === 'deadline') {
+        if ($action === 'import' && ($new || $work) && !$studentId && empty($work['published'])) {
+            require_once __DIR__ . '/app/work_import.php';
+            $_POST = workImportXml(uploadedQuestionXml('work')) + $_POST;
+            $imported = true;
+        } elseif ($action === 'deadline') {
             $deadline = workDate('deadline');
             workTransaction(function () use ($id, $teacherId, $studentId, $student, $deadline) {
                 workTeacher($id, $teacherId, true);
@@ -65,8 +70,10 @@ try {
         } else {
             throw new DomainException('Ця дія для роботи недоступна.');
         }
-        $_SESSION['work_teacher_notice'] = 'Зміни збережено.';
-        redirect('teacher-works.php?id=' . $id . ($studentId ? '&student=' . $studentId : ''));
+        if (!$imported) {
+            $_SESSION['work_teacher_notice'] = 'Зміни збережено.';
+            redirect('teacher-works.php?id=' . $id . ($studentId ? '&student=' . $studentId : ''));
+        }
     }
     if ($id && !$studentId) {
         $assigned = query('SELECT class_id FROM school_work_classes WHERE work_id=?', [$id])->fetchAll(PDO::FETCH_COLUMN);
@@ -141,7 +148,7 @@ pageStart('Практичні роботи', 'Кабінет учителя', tr
         <button name="action" value="grade">Зберегти оцінки</button></form>
     <?php endif ?>
 <?php elseif (($work && !$studentId) || (!$id && $new)):
-    $retry = $error && in_array($_POST['action'] ?? '', ['save','publish'], true);
+    $retry = $imported || ($error && in_array($_POST['action'] ?? '', ['save','publish','import'], true));
     $values = $retry ? $_POST : ($work ?? []);
     $open = !empty($work['published']);
     $prompts = workArray($work['prompts'] ?? null);
@@ -169,7 +176,15 @@ pageStart('Практичні роботи', 'Кабінет учителя', tr
             <?php endforeach ?>
         </section>
     <?php else: ?>
-        <form method="post" class="panel"><?= csrf() ?>
+        <form method="post" enctype="multipart/form-data" class="panel"><?= csrf() ?>
+            <button type="submit" name="action" value="save" hidden>Зберегти чернетку</button>
+            <fieldset><legend>Швидкий імпорт з XML</legend>
+                <p>Імпорт заповнить назву, інструкції, завдання й критерії у формі.</p>
+                <p><a href="assets/work-template.xml" download>Завантажити XML-шаблон для ШІ</a></p>
+                <label>XML-файл до 1 МБ<input type="file" name="questions_xml" accept=".xml,text/xml,application/xml"></label>
+                <button name="action" value="import" formnovalidate class="secondary">Заповнити форму з XML</button>
+                <?php if ($imported): ?><p role="status">Форму заповнено. Перевірте завдання, виберіть класи й збережіть роботу.</p><?php endif ?>
+            </fieldset>
             <label>Назва<input name="title" required maxlength="150" value="<?= e($values['title'] ?? '') ?>"></label>
             <label>Загальні інструкції<textarea name="instructions" rows="3" maxlength="12000"><?= e($values['instructions'] ?? '') ?></textarea></label>
             <fieldset><legend>Класи</legend><div class="work-inline">

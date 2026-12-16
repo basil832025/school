@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Інструкція для ШІ. Поверни лише XML у UTF-8. Перенеси завдання для учнів у prompt,
+     а відповіді й критерії для вчителя у rubric. Збережи номери ГР від 1 до 4.
+     Поле editor_url необов’язкове. Класи та строк здавання вчитель задає на сайті. -->
+<work>
+    <title>Назва практичної або підсумкової роботи</title>
+    <instructions>Загальні інструкції для учнів.</instructions>
+    <group number="1">
+        <prompt>Текст завдань ГР 1.</prompt>
+        <rubric>Ключ і критерії ГР 1 на 12 балів.</rubric>
+    </group>
+    <group number="2">
+        <prompt>Текст завдань ГР 2.</prompt>
+        <rubric>Ключ і критерії ГР 2 на 12 балів.</rubric>
+    </group>
+    <group number="3">
+        <prompt>Текст завдань ГР 3.</prompt>
+        <rubric>Ключ і критерії ГР 3 на 12 балів.</rubric>
+    </group>
+    <group number="4">
+        <prompt>Текст завдань ГР 4.</prompt>
+        <rubric>Ключ і критерії ГР 4 на 12 балів.</rubric>
+    </group>
+</work>
