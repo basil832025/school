@@ -6,6 +6,7 @@ require __DIR__ . '/app/bootstrap.php';
 require __DIR__ . '/app/layout.php';
 require __DIR__ . '/app/student.php';
 require __DIR__ . '/app/works.php';
+require __DIR__ . '/app/work_response_view.php';
 
 header('Cache-Control: no-store');
 $student = currentStudent();
@@ -69,7 +70,7 @@ $notice = $_SESSION['work_notice'] ?? '';
 unset($_SESSION['work_notice']);
 pageStart('Практичні роботи', 'Кабінет учня', empty($_SESSION['telegram_mini_app']));
 ?>
-<link rel="stylesheet" href="assets/works.css">
+<link rel="stylesheet" href="assets/works.css?v=<?= e(filemtime(__DIR__ . '/assets/works.css')) ?>">
 <main class="teacher works-page">
 <?php if ($error): ?><p class="alert error" role="alert"><?= e($error) ?></p><?php endif ?>
 <?php if ($notice): ?><p role="status"><?= e($notice) ?></p><?php endif ?>
@@ -101,12 +102,9 @@ pageStart('Практичні роботи', 'Кабінет учня', empty($_
     ?>
         <section class="panel">
             <h2>ГР <?= $group ?><?= isset($grades[$index]) ? ' · ' . e($grades[$index]) . ' із 12' : '' ?></h2>
-            <p class="work-text"><?= e($prompt) ?></p>
+            <?php workResponseView($prompt, $group, $answers[$index] ?? '', $editable); ?>
             <?php if ($editable): ?>
-                <label>Відповідь<textarea name="answer[<?= $group ?>]" rows="6" maxlength="12000"><?= e($answers[$index] ?? '') ?></textarea></label>
                 <label>Додати файли<input name="work_file[<?= $group ?>][]" type="file" multiple accept=".<?= e(str_replace(',', ',.', WORK_FILE_TYPES)) ?>"></label>
-            <?php else: ?>
-                <p class="work-text"><?= e($answers[$index] ?? '') ?></p>
             <?php endif ?>
             <?php foreach ($files as $file): if ((int) $file['result_group'] !== $group) continue; ?>
                 <div class="work-file"><a href="?id=<?= $id ?>&amp;file=<?= e($file['id']) ?>"><?= e($file['name']) ?></a>

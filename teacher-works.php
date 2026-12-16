@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/app/bootstrap.php';
 require __DIR__ . '/app/layout.php';
 require __DIR__ . '/app/works.php';
+require __DIR__ . '/app/work_response_view.php';
 
 header('Cache-Control: no-store');
 $teacher = teacher();
@@ -107,7 +108,7 @@ function workDateInput(?string $date): string
 
 pageStart('Практичні роботи', 'Кабінет учителя', true, 'works');
 ?>
-<link rel="stylesheet" href="assets/works.css">
+<link rel="stylesheet" href="assets/works.css?v=<?= e(filemtime(__DIR__ . '/assets/works.css')) ?>">
 <main class="teacher works-page">
 <?php if ($error): ?><p class="alert error" role="alert"><?= e($error) ?></p><?php endif ?>
 <?php if ($notice): ?><p role="status"><?= e($notice) ?></p><?php endif ?>
@@ -135,9 +136,8 @@ pageStart('Практичні роботи', 'Кабінет учителя', tr
         ?>
             <section class="panel">
                 <h2>ГР <?= $group ?></h2>
-                <p class="work-text"><?= e($prompt) ?></p>
+                <?php workResponseView($prompt, $group, $answers[$index] ?? '', false); ?>
                 <?php if (!empty($rubric[$index])): ?><h3>Критерії</h3><p class="work-text"><?= e($rubric[$index]) ?></p><?php endif ?>
-                <h3>Відповідь учня</h3><pre class="work-text"><?= e($answers[$index] ?? '') ?></pre>
                 <?php foreach ($files as $file): if ((int) $file['result_group'] !== $group) continue; ?>
                     <div class="work-file"><a href="?id=<?= $id ?>&amp;student=<?= $studentId ?>&amp;file=<?= e($file['id']) ?>"><?= e($file['name']) ?></a></div>
                 <?php endforeach ?>

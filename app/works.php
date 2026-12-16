@@ -27,6 +27,45 @@ function workFields(string $field): array
     return array_map(static fn(int $group) => workText($values[$group] ?? ''), WORK_GROUPS);
 }
 
+function workPromptParts(string $prompt): array
+{
+    $pattern = '/^\h*(?<number>\d+\.\d+)\.?\h+/mu';
+    preg_match_all($pattern, $prompt, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+    if (!$matches) {
+        preg_match_all('/^\h*Завдання\h+(?<number>\d+)\.\h+/mu', $prompt, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        if (count($matches) < 2) {
+            return [$prompt, []];
+        }
+    }
+    $parts = [];
+    foreach ($matches as $index => $match) {
+        $start = $match[0][1];
+        $end = $matches[$index + 1][0][1] ?? strlen($prompt);
+        $key = $match['number'][0];
+        if (isset($parts[$key])) {
+            return [$prompt, []];
+        }
+        $parts[$key] = trim(substr($prompt, $start, $end - $start));
+    }
+    return [trim(substr($prompt, 0, $matches[0][0][1])), $parts];
+}
+
+function workAnswer(mixed $response, string $prompt): string|array
+{
+    if (!is_array($response)) {
+        return workText($response);
+    }
+    [, $parts] = workPromptParts($prompt);
+    $answers = [];
+    foreach (array_keys($parts + ['legacy' => true]) as $number) {
+        $answer = workText($response[$number] ?? '');
+        if ($answer !== '') {
+            $answers[$number] = $answer;
+        }
+    }
+    return $answers;
+}
+
 function workDate(string $field): ?string
 {
     $value = workText($_POST[$field] ?? '', 16);
@@ -175,8 +214,11 @@ function workUploads(array $file, int $group, int $submission): void
 
 function workSaveSubmission(int $id, array $student, string $action): void
 {
-    $answers = workFields('answer');
-    workTransaction(function () use ($id, $student, $action, $answers) {
+    $responses = $_POST['answer'] ?? [];
+    if (!is_array($responses)) {
+        throw new DomainException('Перевірте поля відповідей.');
+    }
+    workTransaction(function () use ($id, $student, $action, $responses) {
         $work = workStudent($id, $student, true);
         $submission = workSubmission($id, (int) $student['id']);
         if ($submission['submitted_at'] ?? null) {
@@ -188,21 +230,21 @@ function workSaveSubmission(int $id, array $student, string $action): void
         if (workExpired(workDeadline($work, $submission))) {
             throw new DomainException('Строк здавання минув.');
         }
-        $json = json_encode($answers, JSON_THROW_ON_ERROR);
         if (!$submission) {
-            query('INSERT INTO school_work_submissions (work_id,student_id,answers) VALUES (?,?,?)', [$id, $student['id'], $json]);
+            query("INSERT INTO school_work_submissions (work_id,student_id,answers) VALUES (?,?,'[]')", [$id, $student['id']]);
             $submission = ['id' => (int) db()->lastInsertId()];
         }
         $submissionId = (int) $submission['id'];
         $prompts = workArray($work['prompts']);
+        $answers = [];
         foreach (WORK_GROUPS as $group) {
-            if (($prompts[$group - 1] ?? '') !== '') {
+            $prompt = $prompts[$group - 1] ?? '';
+            $answers[] = $prompt === '' ? '' : workAnswer($responses[$group] ?? '', $prompt);
+            if ($prompt !== '') {
                 workUploads($_FILES['work_file'] ?? [], $group, $submissionId);
-            } else {
-                $answers[$group - 1] = '';
             }
         }
-        if ($action === 'submit' && !array_filter($answers, static fn($answer) => $answer !== '')
+        if ($action === 'submit' && !array_filter($answers, static fn($answer) => $answer !== '' && $answer !== [])
             && !query('SELECT 1 FROM school_work_files WHERE submission_id=? LIMIT 1', [$submissionId])->fetchColumn()) {
             throw new DomainException('Додайте відповідь або файл перед здаванням.');
         }
