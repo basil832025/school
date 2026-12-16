@@ -212,13 +212,16 @@ function workUploads(array $file, int $group, int $submission): void
     }
 }
 
-function workSaveSubmission(int $id, array $student, string $action): void
+function workSaveSubmission(int $id, array $student, string $action, bool $allowFiles = true): void
 {
+    if (!$allowFiles && ($action === 'remove_file' || isset($_FILES['work_file']))) {
+        throw new DomainException('Файли можна додати або прибрати на сайті.');
+    }
     $responses = $_POST['answer'] ?? [];
     if (!is_array($responses)) {
         throw new DomainException('Перевірте поля відповідей.');
     }
-    workTransaction(function () use ($id, $student, $action, $responses) {
+    workTransaction(function () use ($id, $student, $action, $responses, $allowFiles) {
         $work = workStudent($id, $student, true);
         $submission = workSubmission($id, (int) $student['id']);
         if ($submission['submitted_at'] ?? null) {
@@ -240,7 +243,7 @@ function workSaveSubmission(int $id, array $student, string $action): void
         foreach (WORK_GROUPS as $group) {
             $prompt = $prompts[$group - 1] ?? '';
             $answers[] = $prompt === '' ? '' : workAnswer($responses[$group] ?? '', $prompt);
-            if ($prompt !== '') {
+            if ($allowFiles && $prompt !== '' && isset($_FILES['work_file'])) {
                 workUploads($_FILES['work_file'] ?? [], $group, $submissionId);
             }
         }

@@ -14,6 +14,7 @@ if (!$student) {
     redirect('student-account.php');
 }
 $id = max(0, (int) ($_GET['id'] ?? 0));
+$miniApp = !empty($_SESSION['telegram_mini_app']);
 $autosave = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'autosave';
 $error = '';
 $work = null;
@@ -22,7 +23,7 @@ try {
     if ($id) {
         $work = workStudent($id, $student);
         $submission = workSubmission($id, (int) $student['id']);
-        if (isset($_GET['file'])) {
+        if (!$miniApp && isset($_GET['file'])) {
             workDownload((int) $_GET['file'], (int) ($submission['id'] ?? 0));
         }
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -34,7 +35,7 @@ try {
             if (!in_array($action, ['save', 'submit', 'remove_file', 'autosave'], true)) {
                 throw new DomainException('Виберіть дію для роботи.');
             }
-            workSaveSubmission($id, $student, $action);
+            workSaveSubmission($id, $student, $action, !$miniApp);
             if ($autosave) {
                 header('Content-Type: application/json; charset=utf-8');
                 echo json_encode(['saved' => true]);
@@ -63,12 +64,12 @@ if ($autosave) {
     echo json_encode(['error' => $error ?: 'Не вдалося зберегти чернетку.']);
     exit;
 }
-if ($work) {
+if ($work && !$miniApp) {
     $files = workFiles($submission);
 }
 $notice = $_SESSION['work_notice'] ?? '';
 unset($_SESSION['work_notice']);
-pageStart('Практичні роботи', 'Кабінет учня', empty($_SESSION['telegram_mini_app']));
+pageStart('Практичні роботи', 'Кабінет учня', !$miniApp);
 ?>
 <link rel="stylesheet" href="assets/works.css?v=<?= e(filemtime(__DIR__ . '/assets/works.css')) ?>">
 <main class="teacher works-page">
@@ -94,7 +95,7 @@ pageStart('Практичні роботи', 'Кабінет учня', empty($_
     <?php if ($work['instructions'] !== ''): ?><p class="work-text"><?= e($work['instructions']) ?></p><?php endif ?>
     <?php if ($work['editor_url']): ?><p><a href="<?= e($work['editor_url']) ?>" target="_blank" rel="noopener noreferrer">Відкрити онлайн-редактор</a></p><?php endif ?>
     <?php if ($editable): ?>
-        <form method="post" enctype="multipart/form-data" id="work-submission"><?= csrf() ?>
+        <form method="post" <?= !$miniApp ? 'enctype="multipart/form-data"' : '' ?> id="work-submission"><?= csrf() ?>
     <?php endif ?>
     <?php foreach (workArray($work['prompts']) as $index => $prompt):
         if ($prompt === '') continue;
@@ -103,7 +104,7 @@ pageStart('Практичні роботи', 'Кабінет учня', empty($_
         <section class="panel">
             <h2>ГР <?= $group ?><?= isset($grades[$index]) ? ' · ' . e($grades[$index]) . ' із 12' : '' ?></h2>
             <?php workResponseView($prompt, $group, $answers[$index] ?? '', $editable); ?>
-            <?php if ($editable): ?>
+            <?php if ($editable && !$miniApp): ?>
                 <label>Додати файли<input name="work_file[<?= $group ?>][]" type="file" multiple accept=".<?= e(str_replace(',', ',.', WORK_FILE_TYPES)) ?>"></label>
             <?php endif ?>
             <?php foreach ($files as $file): if ((int) $file['result_group'] !== $group) continue; ?>
@@ -113,7 +114,7 @@ pageStart('Практичні роботи', 'Кабінет учня', empty($_
         </section>
     <?php endforeach ?>
     <?php if ($editable): ?>
-        <p>До п’яти файлів на групу, до 5 МБ на файл.</p>
+        <?php if (!$miniApp): ?><p>До п’яти файлів на групу, до 5 МБ на файл.</p><?php endif ?>
         <div class="toolbar work-actions">
             <button name="action" value="save" class="secondary">Зберегти чернетку</button>
             <button name="action" value="submit">Здати роботу</button>
