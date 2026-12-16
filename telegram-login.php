@@ -12,7 +12,11 @@ $miniApp = ($_GET['mini_app'] ?? '') === '1';
 $keyboardLaunch = $miniApp && ($_GET['keyboard'] ?? '') === '1';
 $keyboardStudent = $keyboardLaunch ? (int) ($_GET['student'] ?? 0) : 0;
 $destination = $_GET['next'] ?? ($keyboardLaunch ? 'tests' : '');
-$sectionTitle = $destination === 'quizzes' ? 'Вікторини' : 'Тести';
+$sectionTitle = match ($destination) {
+    'quizzes' => 'Вікторини',
+    'works' => 'Практичні роботи',
+    default => 'Тести',
+};
 $keyboardHelp = 'Онови меню командою /start і натисни «' . $sectionTitle . '».';
 $connection = null;
 if ($keyboardLaunch && $_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -95,6 +99,7 @@ function telegramLoginDestination(mixed $destination, array $student): string
     return match ($destination) {
         'tests' => empty($student['class_id']) ? 'index.php#tests' : 'index.php?filter_class=' . (int) $student['class_id'] . '#tests',
         'quizzes' => 'quiz.php',
+        'works' => 'student-works.php',
         'results' => 'student-account.php#history',
         default => 'student-account.php',
     };

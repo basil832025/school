@@ -29,6 +29,7 @@ function telegramMenu(string $text, int $studentId): array
                     ['text' => 'Тести', 'web_app' => ['url' => $url . '&next=tests' . $launch]],
                     ['text' => 'Вікторини', 'web_app' => ['url' => $url . '&next=quizzes' . $launch]],
                 ],
+                [['text' => 'Практичні роботи', 'web_app' => ['url' => $url . '&next=works' . $launch]]],
                 [['text' => 'Кабінет учня'], ['text' => 'Мої результати']],
             ],
             'resize_keyboard' => true,
@@ -60,6 +61,7 @@ function telegramStudentLink(string $destination): array
     $label = match ($destination) {
         'tests' => 'Відкрити тести',
         'quizzes' => 'Відкрити вікторини',
+        'works' => 'Відкрити практичні роботи',
         'results' => 'Переглянути результати',
         default => 'Відкрити кабінет учня',
     };
@@ -80,6 +82,7 @@ function telegramRegistration(array $profile, array $message): array
         $destination = match ($message['text'] ?? '') {
             'Тести', '/tests', '/start tests' => 'tests',
             'Вікторини', '/quiz', '/quizzes', '/start quizzes' => 'quizzes',
+            'Практичні роботи', '/works', '/start works' => 'works',
             'Кабінет учня', '/account' => 'account',
             'Мої результати', '/results' => 'results',
             default => null,

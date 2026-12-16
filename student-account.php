@@ -144,6 +144,7 @@ pageStart('Кабінет учня', 'Кабінет учня', !$miniApp);
 <?php if ($error): ?><p class="alert error" role="alert"><?= e($error) ?></p><?php endif ?>
 <div class="toolbar"><?php if ($student && $student['class_id']): ?><a href="<?= e($testLink ?? 'index.php#tests') ?>"><?= $testLink ? 'До вибраного тесту' : 'Доступні тести' ?></a><?php endif ?>
 <a href="<?= e($roomLink ?? 'quiz.php') ?>">Вікторини</a>
+<?php if ($student): ?><a href="student-works.php">Практичні роботи</a><?php endif ?>
 <?php if ($student && !$miniApp): ?><form method="post"><?= csrf() ?><button class="secondary" name="action" value="logout">Вийти</button></form><?php endif ?>
 </div>
 <?php if (!$student && $miniApp): ?>
