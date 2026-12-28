@@ -225,9 +225,14 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
         $questionId = $question['id'] ?? 0;
         $options = $question ? quizJson($question['options']) : [];
         $correct = $question ? quizJson($question['correct']) : [];
+        $kind = $question['kind'] ?? 'choice';
+        if ($kind === 'order') {
+            $options = array_map(static fn($index) => $options[$index - 1], $correct);
+        }
         $retry = $error && ($_POST['action'] ?? '') === 'save_question'
             && ($_POST['question_id'] ?? '') === (string) $questionId;
         $formQuestion = $retry ? $_POST : ($question ?? []);
+        $formKind = $formQuestion['kind'] ?? 'choice';
         $formRows = $retry && is_array($_POST['options'] ?? null)
             ? $_POST['options'] : ['', ...$options];
         $formCorrect = $retry
@@ -238,13 +243,17 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
         <article class="quiz-panel question-preview">
         <?php if ($question): ?>
             <h3><?= $index + 1 ?>. <?= nl2br(e($question['prompt'])) ?></h3>
-            <p class="hint"><?= count($correct) > 1 ? 'Кілька правильних відповідей' : 'Одна правильна відповідь' ?></p>
+            <p class="hint"><?= match ($kind) {
+                'truth' => 'Правда чи вигадка?',
+                'order' => 'Що було спочатку?',
+                default => count($correct) > 1 ? 'Кілька правильних відповідей' : 'Одна правильна відповідь',
+            } ?></p>
             <?php questionImage($question, 'Ілюстрація до запитання'); ?>
             <ul class="quiz-option-preview">
                 <?php foreach ($options as $optionIndex => $option):
                     $isCorrect = in_array($optionIndex + 1, $correct, true);
                 ?>
-                    <li class="<?= $isCorrect ? 'correct-answer' : '' ?>"><?= $isCorrect ? '✓ ' : '○ ' ?><?= e($option) ?></li>
+                    <li class="<?= $isCorrect && $kind !== 'order' ? 'correct-answer' : '' ?>"><?= $kind === 'order' ? ($optionIndex + 1) . '. ' : ($isCorrect ? '✓ ' : '○ ') ?><?= e($option) ?></li>
                 <?php endforeach ?>
             </ul>
         <?php endif ?>
@@ -254,9 +263,18 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
                 <?= csrf() ?>
                 <input type="hidden" name="quiz_id" value="<?= e($id) ?>">
                 <input type="hidden" name="question_id" value="<?= e($question['id'] ?? 0) ?>">
+                <label>Тип запитання<select name="kind">
+                    <option value="choice">Вибір відповіді</option>
+                    <option value="truth" <?= $formKind === 'truth' ? 'selected' : '' ?>>Правда чи вигадка?</option>
+                    <option value="order" <?= $formKind === 'order' ? 'selected' : '' ?>>Що було спочатку?</option>
+                </select></label>
                 <label>Запитання<textarea name="prompt" required maxlength="10000"><?= e($formQuestion['prompt'] ?? '') ?></textarea></label>
                 <label>Посилання на зображення запитання<input name="image_url" maxlength="2000" value="<?= e($formQuestion['image_url'] ?? '') ?>"></label>
                 <label>Або файл зображення запитання<input type="file" name="question_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+                <label data-truth-answer hidden>Правильна відповідь<select name="truth">
+                    <option value="1">Правда</option>
+                    <option value="2" <?= ($formQuestion['truth'] ?? ($correct[0] ?? 1)) == 2 ? 'selected' : '' ?>>Вигадка</option>
+                </select></label>
                 <fieldset data-quiz-options>
                     <legend>Варіанти відповіді</legend>
                     <p class="hint">Заповніть щонайменше два рядки й позначте правильні варіанти.</p>
@@ -283,7 +301,7 @@ pageStart('Вікторини', 'Кабінет учителя', true, 'quizzes'
         </details>
         </article>
     <?php endforeach ?>
-    <script src="assets/quiz-options.js" defer></script>
+    <script src="assets/quiz-options.js?v=<?= e(filemtime(__DIR__ . '/assets/quiz-options.js')) ?>" defer></script>
     <?php if ($questions): ?>
         <form method="post" class="quiz-panel"><?= csrf() ?><input type="hidden" name="quiz_id" value="<?= e($id) ?>">
             <button name="action" value="open">Відкрити кімнату</button>

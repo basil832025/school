@@ -15,6 +15,7 @@ $destination = $_GET['next'] ?? ($keyboardLaunch ? 'tests' : '');
 $sectionTitle = match ($destination) {
     'quizzes' => 'Вікторини',
     'works' => 'Практичні роботи',
+    'quests' => 'Квести',
     default => 'Тести',
 };
 $keyboardHelp = 'Онови меню командою /start і натисни «' . $sectionTitle . '».';
@@ -100,6 +101,7 @@ function telegramLoginDestination(mixed $destination, array $student): string
         'tests' => empty($student['class_id']) ? 'index.php#tests' : 'index.php?filter_class=' . (int) $student['class_id'] . '#tests',
         'quizzes' => 'quiz.php',
         'works' => 'student-works.php',
+        'quests' => 'student-quests.php',
         'results' => 'student-account.php#history',
         default => 'student-account.php',
     };

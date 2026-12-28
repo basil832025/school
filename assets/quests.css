@@ -1,0 +1,14 @@
+.quest-page { max-width: 50rem; overflow-wrap: anywhere; }
+.quest-page .panel, .quest-result { margin-block: 1rem; }
+.quest-page label { display: block; margin-block: .7rem; }
+.quest-page summary { cursor: pointer; font-weight: 650; }
+.quest-page details { margin-block: .8rem; }
+.quest-page textarea { width: 100%; }
+.quest-page .quest-scene { margin-block: 1.5rem; padding: 1rem; }
+.quest-scene legend { font-size: 1.2rem; font-weight: 700; color: var(--purple); }
+.quest-scene details { padding: .75rem; border-radius: .5rem; background: #f6f4fc; }
+.quest-text { white-space: pre-wrap; }
+.quest-result { padding: 1rem 1.25rem; border-radius: .75rem; background: #e3f6ef; color: #174739; }
+.quest-page h2 { margin-top: 0; }
+.quest-options { display: grid; gap: .75rem; }
+.quest-options button { text-align: left; min-height: 3rem; padding: .85rem 1rem; }

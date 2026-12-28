@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS quiz_questions (
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
  quiz_id INT UNSIGNED NOT NULL,
  prompt TEXT NOT NULL,
+ kind ENUM('choice','truth','order') NOT NULL DEFAULT 'choice',
  options JSON NOT NULL,
  correct JSON NOT NULL,
  image_url VARCHAR(2048) DEFAULT NULL,

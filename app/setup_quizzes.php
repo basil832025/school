@@ -29,6 +29,7 @@ if (!$checkOnly) {
         ['quizzes', 'auto_advance', 'BOOLEAN NOT NULL DEFAULT FALSE'],
         ['quizzes', 'reading_seconds', 'SMALLINT UNSIGNED NOT NULL DEFAULT 15'],
         ['quiz_games', 'question_order', 'JSON DEFAULT NULL'],
+        ['quiz_questions', 'kind', "ENUM('choice','truth','order') NOT NULL DEFAULT 'choice'"],
         ['quiz_rounds', 'next_at', 'BIGINT UNSIGNED DEFAULT NULL'],
         ['quiz_round_players', 'question_id', 'INT UNSIGNED DEFAULT NULL, ADD FOREIGN KEY (question_id) REFERENCES quiz_questions(id)'],
     ] as [$table, $column, $definition]) {
@@ -63,7 +64,7 @@ if (!$checkOnly) {
 $required = [
     'quizzes' => 'id teacher_id class_id subject_id title team_count distribution seconds tie_rule show_player_team random_questions auto_advance reading_seconds',
     'quiz_classes' => 'quiz_id class_id',
-    'quiz_questions' => 'id quiz_id prompt options correct image_url explanation explanation_image_url',
+    'quiz_questions' => 'id quiz_id prompt kind options correct image_url explanation explanation_image_url',
     'quiz_games' => 'id quiz_id code status show_player_team_override question_order',
     'quiz_teams' => 'game_id number',
     'quiz_players' => 'game_id student_id name team ready',

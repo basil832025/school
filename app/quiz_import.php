@@ -26,8 +26,8 @@ function quizImportQuestions(DOMElement $root): array
 function quizImportQuestion(DOMElement $question): array
 {
     $type = $question->getAttribute('type');
-    if (!in_array($type, ['single', 'multiple'], true)) {
-        throw new DomainException('Вкажіть тип single або multiple.');
+    if (!in_array($type, ['single', 'multiple', 'truth', 'order'], true)) {
+        throw new DomainException('Вкажіть тип single, multiple, truth або order.');
     }
     $options = $correct = $fields = [];
     foreach ($question->childNodes as $element) {
@@ -40,7 +40,7 @@ function quizImportQuestion(DOMElement $question): array
         }
         $value = trim($element->textContent);
         if ($tag === 'option') {
-            $flag = $element->getAttribute('correct');
+            $flag = $type === 'order' ? '0' : $element->getAttribute('correct');
             if ($value === '' || preg_match('/\R/u', $value) || !in_array($flag, ['0', '1'], true)) {
                 throw new DomainException('Кожен варіант має містити один рядок тексту та correct="0" або correct="1".');
             }
@@ -62,11 +62,17 @@ function quizImportQuestion(DOMElement $question): array
     if (count($options) < 2 || count($options) > 12 || mb_strlen(implode("\n", $options)) > 6000) {
         throw new DomainException('Додайте від 2 до 12 варіантів загальною довжиною до 6000 символів.');
     }
+    if ($type === 'truth' && ($options !== ['Правда', 'Вигадка'] || count($correct) !== 1)) {
+        throw new DomainException('Для truth додайте «Правда» і «Вигадка» в такому порядку та позначте одну правильну відповідь.');
+    }
+    if ($type === 'order') {
+        [$options, $correct] = quizOrderAnswers(array_combine(range(1, count($options)), $options));
+    }
     if (($type === 'single' && count($correct) !== 1) || ($type === 'multiple' && count($correct) < 2)) {
         throw new DomainException('Для single позначте один правильний варіант, для multiple — щонайменше два.');
     }
     [$image] = imageData($question->getAttribute('image_url'), 'medium');
     [$explanationImage] = imageData(isset($fields['explanation']) ? $fields['explanation']->getAttribute('image_url') : '', 'medium');
     return [$prompt, json_encode($options, JSON_THROW_ON_ERROR), json_encode($correct, JSON_THROW_ON_ERROR),
-        $image, $explanation, $explanationImage];
+        $image, $explanation, $explanationImage, in_array($type, ['truth', 'order'], true) ? $type : 'choice'];
 }

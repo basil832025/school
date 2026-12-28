@@ -143,10 +143,47 @@ function table(headers, rows, caption) {
     return wrapper;
 }
 
+function orderForm(round) {
+    const form = element('form', undefined, 'quiz-answers');
+    const list = element('ol');
+    const order = round.options.map((_, index) => index + 1);
+    function display() {
+        list.replaceChildren();
+        order.forEach((value, index) => {
+            const row = element('li', undefined, 'quiz-order-row');
+            const input = element('input');
+            input.type = 'hidden';
+            input.name = 'answer[]';
+            input.value = value;
+            row.append(input, element('span', (index + 1) + '. ' + round.options[value - 1]));
+            for (const direction of [-1, 1]) {
+                const next = index + direction;
+                const move = button(direction < 0 ? '↑' : '↓', () => {
+                    [order[index], order[next]] = [order[next], order[index]];
+                    display();
+                    list.children[next].querySelector('button:not(:disabled)')?.focus();
+                });
+                move.setAttribute('aria-label', (direction < 0 ? 'Вище' : 'Нижче') + ' — ' + round.options[value - 1]);
+                move.disabled = next < 0 || next >= order.length;
+                row.append(move);
+            }
+            list.append(row);
+        });
+    }
+    display();
+    form.append(element('p', 'Розташуйте кроки від першого до останнього.'), list, element('button', 'Надіслати відповідь'));
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        act('answer', form, { round_id: round.id });
+    });
+    return form;
+}
+
 function answerForm(round) {
+    if (round.kind === 'order') return orderForm(round);
     const form = element('form', undefined, 'quiz-answers');
     const options = element('fieldset');
-    options.append(element('legend', round.multiple ? 'Оберіть усі правильні варіанти' : 'Оберіть один варіант'));
+    options.append(element('legend', round.kind === 'truth' ? 'Правда чи вигадка?' : round.multiple ? 'Оберіть усі правильні варіанти' : 'Оберіть один варіант'));
     round.options.forEach((option, index) => {
         const label = element('label');
         const input = element('input');
@@ -172,12 +209,12 @@ function answerForm(round) {
 function roundResult(round) {
     const nodes = [];
     if (round.ownAnswer) {
-        const answer = round.ownAnswer.map(index => round.options[index - 1]).join(' · ');
+        const answer = round.ownAnswer.map(index => round.options[index - 1]).join(round.kind === 'order' ? ' → ' : ' · ');
         nodes.push(element('p', 'Ваша відповідь — ' + (answer || 'Без відповіді'), 'quiz-text'));
     }
     if (round.correct) {
         nodes.push(element('h3', 'Правильна відповідь'),
-            element('p', round.correct.map(index => round.options[index - 1]).join(' · '), 'quiz-text'));
+            element('p', round.correct.map(index => round.options[index - 1]).join(round.kind === 'order' ? ' → ' : ' · '), 'quiz-text'));
     }
     if (round.explanation) nodes.push(element('p', round.explanation, 'quiz-text'));
     if (round.explanationImage) nodes.push(image(round.explanationImage, 'Зображення до пояснення'));
@@ -195,7 +232,7 @@ function livePlayers(round) {
     if (round.questions) headers.splice(2, 0, 'Запитання', 'Правильна відповідь');
     const rows = round.players.map(player => {
         const question = round.questions ? round.questions[player.question_id] : round;
-        const labels = indices => indices.map(index => question.options[index - 1]).join(' · ');
+        const labels = indices => indices.map(index => question.options[index - 1]).join(question.kind === 'order' ? ' → ' : ' · ');
         const row = [player.name, teamName(player.team)];
         if (round.questions) row.push(question.prompt, labels(question.correct));
         row.push(player.answer ? labels(player.answer) : '—',

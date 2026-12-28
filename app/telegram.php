@@ -29,7 +29,10 @@ function telegramMenu(string $text, int $studentId): array
                     ['text' => 'Тести', 'web_app' => ['url' => $url . '&next=tests' . $launch]],
                     ['text' => 'Вікторини', 'web_app' => ['url' => $url . '&next=quizzes' . $launch]],
                 ],
-                [['text' => 'Практичні роботи', 'web_app' => ['url' => $url . '&next=works' . $launch]]],
+                [
+                    ['text' => 'Квести', 'web_app' => ['url' => $url . '&next=quests' . $launch]],
+                    ['text' => 'Практичні роботи', 'web_app' => ['url' => $url . '&next=works' . $launch]],
+                ],
                 [['text' => 'Кабінет учня'], ['text' => 'Мої результати']],
             ],
             'resize_keyboard' => true,
@@ -62,6 +65,7 @@ function telegramStudentLink(string $destination): array
         'tests' => 'Відкрити тести',
         'quizzes' => 'Відкрити вікторини',
         'works' => 'Відкрити практичні роботи',
+        'quests' => 'Відкрити квести',
         'results' => 'Переглянути результати',
         default => 'Відкрити кабінет учня',
     };
@@ -83,6 +87,7 @@ function telegramRegistration(array $profile, array $message): array
             'Тести', '/tests', '/start tests' => 'tests',
             'Вікторини', '/quiz', '/quizzes', '/start quizzes' => 'quizzes',
             'Практичні роботи', '/works', '/start works' => 'works',
+            'Квести', '/quests', '/start quests' => 'quests',
             'Кабінет учня', '/account' => 'account',
             'Мої результати', '/results' => 'results',
             default => null,

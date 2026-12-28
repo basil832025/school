@@ -1,5 +1,22 @@
 'use strict';
 
+for (const kind of document.querySelectorAll('select[name="kind"]')) {
+    const form = kind.form;
+    const answer = form.querySelector('[data-truth-answer]');
+    const options = form.querySelector('[data-quiz-options]');
+    function updateKind() {
+        answer.hidden = kind.value !== 'truth';
+        options.hidden = kind.value === 'truth';
+        options.disabled = options.hidden;
+        options.classList.toggle('quiz-order-editor', kind.value === 'order');
+        options.querySelector('.hint').textContent = kind.value === 'order'
+            ? 'Введіть кроки в правильній послідовності. Учні отримають їх перемішаними.'
+            : 'Заповніть щонайменше два рядки й позначте правильні варіанти.';
+    }
+    kind.addEventListener('change', updateKind);
+    updateKind();
+}
+
 for (const button of document.querySelectorAll('[data-quiz-add-option]')) {
     button.addEventListener('click', () => {
         const rows = button.closest('[data-quiz-options]').querySelectorAll('.option-row');

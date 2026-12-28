@@ -4,6 +4,8 @@
      Збережи кореневий елемент quiz_questions. Файл має бути в UTF-8, без DTD, до 1 МБ.
      Додай від 1 до 200 запитань. Для кожного потрібні prompt і 2–12 текстових option.
      Для single має бути рівно один correct="1", для multiple — щонайменше два.
+     Для truth подай два варіанти «Правда» та «Вигадка» з одним правильним.
+     Для order запиши кроки в правильному порядку без атрибута correct.
      Решту варіантів познач correct="0". Усі варіанти пиши в один рядок кожен.
      explanation необов'язковий. Це пояснення, яке учні побачать після відкриття відповіді.
      image_url можна додати до question, explanation або обох. Використовуй прямі HTTPS-посилання.
@@ -37,5 +39,18 @@
         <option correct="0">JPEG</option>
         <option correct="1">PNG</option>
         <explanation image_url="https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png">PNG підтримує альфа-канал, який задає прозорість пікселів. На зображенні показано приклад напівпрозорості.</explanation>
+    </question>
+    <question type="truth">
+        <prompt>Усі файли з розширенням .txt містять зображення.</prompt>
+        <option correct="0">Правда</option>
+        <option correct="1">Вигадка</option>
+        <explanation>Файли .txt зазвичай містять звичайний текст.</explanation>
+    </question>
+    <question type="order">
+        <prompt>У якому порядку зберегти новий документ у вибраній папці?</prompt>
+        <option>Відкрити команду «Зберегти як»</option>
+        <option>Вибрати папку та ввести назву файла</option>
+        <option>Натиснути «Зберегти»</option>
+        <explanation>Перед підтвердженням перевір назву й розташування файла.</explanation>
     </question>
 </quiz_questions>

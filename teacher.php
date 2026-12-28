@@ -61,7 +61,7 @@ $editingQuestion = null;
 $testId = (int) ($_GET['test'] ?? $_POST['test_id'] ?? 0);
 $sections = teacherSections();
 $section = is_string($_GET['section'] ?? null) && isset($sections[$_GET['section']]) ? $_GET['section'] : 'tests';
-if (in_array($section, ['quizzes', 'works'], true)) {
+if (in_array($section, ['quizzes', 'works', 'quests'], true)) {
     redirect('teacher-' . $section . '.php');
 }
 $filterClass = $filterSubject = 0;

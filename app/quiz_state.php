@@ -114,7 +114,7 @@ function quizRoundState(array $game, array $round, bool $staff, int $account, in
     if (!$individual) {
         $question = query('SELECT * FROM quiz_questions WHERE id=?', [$own['question_id'] ?? $round['question_id']])->fetch();
         $correct = quizJson($question['correct']);
-        $result += ['prompt' => $question['prompt'], 'image' => $question['image_url'],
+        $result += ['kind' => $question['kind'], 'prompt' => $question['prompt'], 'image' => $question['image_url'],
             'options' => quizJson($question['options']), 'multiple' => count($correct) > 1];
     }
     if ($game['show_player_team'] || $game['status'] === 'finished') {
@@ -133,7 +133,7 @@ function quizRoundState(array $game, array $round, bool $staff, int $account, in
     }
     if ($staff) {
         if ($individual) {
-            $questions = query('SELECT id,prompt,options,correct FROM quiz_questions WHERE id IN
+            $questions = query('SELECT id,prompt,options,correct,kind FROM quiz_questions WHERE id IN
                 (SELECT question_id FROM quiz_round_players WHERE round_id=?)', [$round['id']])->fetchAll();
             $result['questions'] = array_column($questions, null, 'id');
             foreach ($result['questions'] as &$item) {

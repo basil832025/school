@@ -211,7 +211,7 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
                 query('DELETE FROM quiz_questions WHERE quiz_id=?', [$id]);
             }
             foreach ($questions as $values) {
-                quizInsertQuestion($id, $values);
+                quizInsertQuestion($id, array_slice($values, 0, 6), $values[6]);
             }
             return $id;
         }
@@ -223,7 +223,15 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
             throw new DomainException('Невідома дія.');
         }
         $question = quizInt('question_id', 0, PHP_INT_MAX);
-        [$options, $correct] = quizFormAnswers($_POST['options'] ?? [], $_POST['correct'] ?? []);
+        $kind = isset($_POST['kind']) ? quizChoice('kind', ['choice', 'truth', 'order']) : 'choice';
+        if ($kind === 'truth') {
+            $options = ['Правда', 'Вигадка'];
+            $correct = [(int) quizChoice('truth', ['1', '2'])];
+        } elseif ($kind === 'order') {
+            [$options, $correct] = quizOrderAnswers($_POST['options'] ?? []);
+        } else {
+            [$options, $correct] = quizFormAnswers($_POST['options'] ?? [], $_POST['correct'] ?? []);
+        }
         $explanation = $_POST['explanation'] ?? '';
         if (!is_string($explanation) || mb_strlen($explanation) > 10000) {
             throw new DomainException('Пояснення має містити до 10 000 символів.');
@@ -235,10 +243,10 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
         $values = [textField('prompt', 10000), json_encode($options, JSON_THROW_ON_ERROR),
             json_encode($correct, JSON_THROW_ON_ERROR), $image, trim($explanation), $explanationImage];
         if ($question) {
-            query('UPDATE quiz_questions SET prompt=?,options=?,correct=?,image_url=?,explanation=?,explanation_image_url=?
-                WHERE id=? AND quiz_id=?', [...$values, $question, $id]);
+            query('UPDATE quiz_questions SET prompt=?,options=?,correct=?,image_url=?,explanation=?,explanation_image_url=?,kind=?
+                WHERE id=? AND quiz_id=?', [...$values, $kind, $question, $id]);
         } else {
-            quizInsertQuestion($id, $values);
+            quizInsertQuestion($id, $values, $kind);
         }
         return $id;
     });
@@ -268,7 +276,27 @@ function quizCreateRoom(int $quizId): int
     throw new DomainException('Усі чотиризначні коди кімнат уже використано.');
 }
 
-function quizFormAnswers(mixed $rows, mixed $marked): array
+function quizOrderAnswers(mixed $rows): array
+{
+    if (!is_array($rows)) {
+        throw new DomainException('Додайте кроки в правильній послідовності.');
+    }
+    [$steps] = quizFormAnswers($rows, [], false);
+    if (count(array_unique($steps)) !== count($steps)) {
+        throw new DomainException('Кожен крок має бути унікальним.');
+    }
+    $order = range(1, count($steps));
+    $shuffled = $order;
+    shuffle($shuffled);
+    if ($shuffled === $order) {
+        $shuffled[] = array_shift($shuffled);
+    }
+    $options = array_map(static fn($index) => $steps[$index - 1], $shuffled);
+    $correct = array_map(static fn($index) => array_search($index, $shuffled, true) + 1, $order);
+    return [$options, $correct];
+}
+
+function quizFormAnswers(mixed $rows, mixed $marked, bool $requireCorrect = true): array
 {
     if (!is_array($rows) || count($rows) > 12 || !is_array($marked) || count($marked) > 12) {
         throw new DomainException('Додайте від 2 до 12 варіантів відповіді.');
@@ -295,16 +323,16 @@ function quizFormAnswers(mixed $rows, mixed $marked): array
     if (count($options) < 2 || mb_strlen(implode("\n", $options)) > 6000) {
         throw new DomainException('Додайте від 2 до 12 варіантів загальною довжиною до 6000 символів.');
     }
-    if (!$correct) {
+    if ($requireCorrect && !$correct) {
         throw new DomainException('Позначте щонайменше один правильний варіант.');
     }
     return [$options, $correct];
 }
 
-function quizInsertQuestion(int $quiz, array $values): void
+function quizInsertQuestion(int $quiz, array $values, string $kind = 'choice'): void
 {
-    query('INSERT INTO quiz_questions (prompt,options,correct,image_url,explanation,explanation_image_url,quiz_id)
-        VALUES (?,?,?,?,?,?,?)', [...$values, $quiz]);
+    query('INSERT INTO quiz_questions (prompt,options,correct,image_url,explanation,explanation_image_url,quiz_id,kind)
+        VALUES (?,?,?,?,?,?,?,?)', [...$values, $quiz, $kind]);
 }
 
 function quizSaveClasses(int $quiz, array $classes): void
@@ -560,7 +588,7 @@ function quizStudentAction(array $game, ?array $round, array $student, string $a
         || $round['status'] !== 'open' || quizClock() >= $round['deadline']) {
         throw new DomainException('Приймання відповідей у цьому турі закрито.');
     }
-    $question = query('SELECT q.options,q.correct FROM quiz_round_players rp JOIN quiz_questions q
+    $question = query('SELECT q.options,q.correct,q.kind FROM quiz_round_players rp JOIN quiz_questions q
         ON q.id=COALESCE(rp.question_id,?) WHERE rp.round_id=? AND rp.student_id=?',
         [$round['question_id'], $round['id'], $studentId])->fetch();
     if (!$question) {
@@ -577,7 +605,13 @@ function quizStudentAction(array $game, ?array $round, array $student, string $a
         }
     }
     $answer = array_values(array_unique(array_map('intval', $submitted)));
-    sort($answer);
+    if ($question['kind'] === 'order') {
+        if (count($answer) !== $limit || count($submitted) !== $limit) {
+            throw new DomainException('Розташуйте всі кроки по одному разу.');
+        }
+    } else {
+        sort($answer);
+    }
     if (count(quizJson($question['correct'])) === 1 && count($answer) > 1) {
         throw new DomainException('Оберіть один варіант.');
     }

@@ -15,7 +15,7 @@ function questionImage(array $item, string $alt): void
 
 function teacherSections(): array
 {
-    return ['tests' => 'Мої тести', 'students' => 'Учні', 'new' => 'Новий тест', 'quizzes' => 'Вікторини', 'works' => 'Практичні роботи', 'classes' => 'Класи', 'subjects' => 'Предмети'];
+    return ['tests' => 'Мої тести', 'students' => 'Учні', 'new' => 'Новий тест', 'quizzes' => 'Вікторини', 'quests' => 'Квести', 'works' => 'Практичні роботи', 'classes' => 'Класи', 'subjects' => 'Предмети'];
 }
 
 function testPoints(array $attempt): string
@@ -67,7 +67,7 @@ function pageStart(string $title, string $section, bool $showHeader = true, ?str
     <a class="brand" href="teacher.php">▤ <strong>Школа №165</strong></a>
     <nav class="teacher-tabs" aria-label="Розділи кабінету вчителя">
     <?php foreach (teacherSections() as $key => $label): ?>
-        <a href="<?= match ($key) {'quizzes', 'works' => 'teacher-' . $key . '.php', 'tests' => 'teacher.php', default => 'teacher.php?section=' . $key} ?>"
+        <a href="<?= match ($key) {'quizzes', 'works', 'quests' => 'teacher-' . $key . '.php', 'tests' => 'teacher.php', default => 'teacher.php?section=' . $key} ?>"
             <?= $key === $teacherSection ? 'aria-current="page"' : '' ?>><?= e($label) ?></a>
     <?php endforeach ?>
     </nav>
