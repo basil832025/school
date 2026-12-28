@@ -41,6 +41,8 @@ function pageStart(string $title, string $section, bool $showHeader = true, ?str
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= htmlspecialchars($title) ?> · Школа №165</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="stylesheet" href="assets/site.css">
 <link rel="stylesheet" href="assets/question-images.css">
 <script src="assets/form-validation-uk.js" defer></script>

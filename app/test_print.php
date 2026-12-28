@@ -7,6 +7,7 @@ declare(strict_types=1);
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($test['title']) ?> · Школа №165</title>
+<link rel="icon" href="favicon.ico">
 <link rel="stylesheet" href="assets/print.css">
 <link rel="stylesheet" href="assets/question-images.css">
 </head>

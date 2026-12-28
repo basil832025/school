@@ -19,6 +19,7 @@ $statusLabel = match ($attempt['status']) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($attempt['student_name'] . ' · ' . $test['title']) ?></title>
+<link rel="icon" href="favicon.ico">
 <link rel="stylesheet" href="assets/print.css">
 <link rel="stylesheet" href="assets/question-images.css">
 </head>
