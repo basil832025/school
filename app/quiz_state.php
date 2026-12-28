@@ -3,7 +3,26 @@ declare(strict_types=1);
 
 function quizState(string $code, bool $staff, int $account): array
 {
-    return quizTransaction(function () use ($code, $staff, $account) {
+    $state = quizReadState($code, $staff, $account, true);
+    if ($state !== null) {
+        return $state;
+    }
+    // Only a due transition needs a write lock. Recheck the latest round under that lock
+    // because another device or the teacher may have advanced it since the first read.
+    quizTransaction(function () use ($code, $staff, $account) {
+        $game = quizGame($code, $staff, $account, true);
+        if (!$staff && !query('SELECT 1 FROM quiz_players WHERE game_id=? AND student_id=?',
+            [$game['id'], $account])->fetchColumn()) {
+            throw new DomainException('Спочатку приєднайтесь до вікторини.');
+        }
+        quizAdvanceDueRound($game);
+    });
+    return quizReadState($code, $staff, $account, false);
+}
+
+function quizReadState(string $code, bool $staff, int $account, bool $checkAdvance): ?array
+{
+    return quizTransaction(function () use ($code, $staff, $account, $checkAdvance) {
         $game = quizGame($code, $staff, $account);
         $id = (int) $game['id'];
         $member = $staff ? null : query('SELECT student_id,team,ready FROM quiz_players WHERE game_id=? AND student_id=?',
@@ -23,6 +42,11 @@ function quizState(string $code, bool $staff, int $account): array
             }
         }
         $now = quizClock();
+        if ($checkAdvance && $round && $game['status'] === 'playing' && $game['auto_advance']
+            && ($round['status'] === 'closed' || ($round['status'] === 'open' && $now >= $round['deadline'])
+                || ($round['status'] === 'published' && $round['next_at'] !== null && $now >= $round['next_at']))) {
+            return null;
+        }
         $scores = array_fill(1, (int) $game['team_count'], 0);
         $published = 0;
         foreach ($rounds as $played) {
@@ -38,6 +62,9 @@ function quizState(string $code, bool $staff, int $account): array
         if ($round) {
             $status = $round['status'] === 'open' && $now >= $round['deadline'] ? 'closed' : $round['status'];
             $state['round'] = ['id' => (int) $round['id'], 'number' => count($rounds), 'status' => $status];
+            if ($game['status'] === 'playing' && $status === 'published' && $round['next_at'] !== null) {
+                $state['round']['nextRemaining'] = max(0, (int) $round['next_at'] - $now);
+            }
             if ($status !== 'interrupted' || $staff) {
                 $state['round'] += quizRoundState($game, $round, $staff, $account, $now);
             }
@@ -49,9 +76,7 @@ function quizState(string $code, bool $staff, int $account): array
             }
             $state['distribution'] = $game['distribution'];
             $state['players'] = quizPlayers($id);
-            $state['questions'] = $game['status'] === 'finished' || $state['randomQuestions'] ? [] : query('SELECT id,prompt FROM quiz_questions
-                WHERE quiz_id=? AND id NOT IN (SELECT question_id FROM quiz_rounds WHERE game_id=?) ORDER BY id',
-                [$game['quiz_id'], $id])->fetchAll();
+            $state['questions'] = $game['status'] === 'finished' || $state['randomQuestions'] ? [] : quizUnusedQuestions($game);
             if ($state['randomQuestions'] && $game['status'] !== 'finished') {
                 $state['remainingQuestions'] = (int) query('SELECT COUNT(*) FROM quiz_questions WHERE quiz_id=?',
                     [$game['quiz_id']])->fetchColumn() - count($rounds);

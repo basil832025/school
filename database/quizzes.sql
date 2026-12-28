@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS quizzes (
  tie_rule ENUM('leaders','single') NOT NULL DEFAULT 'leaders',
  show_player_team BOOLEAN NOT NULL DEFAULT TRUE,
  random_questions BOOLEAN NOT NULL DEFAULT FALSE,
+ auto_advance BOOLEAN NOT NULL DEFAULT FALSE,
+ reading_seconds SMALLINT UNSIGNED NOT NULL DEFAULT 15,
  FOREIGN KEY (teacher_id) REFERENCES teachers(id),
  FOREIGN KEY (class_id) REFERENCES classes(id),
  FOREIGN KEY (subject_id) REFERENCES subjects(id)
@@ -69,6 +71,7 @@ CREATE TABLE IF NOT EXISTS quiz_rounds (
  game_id INT UNSIGNED NOT NULL,
  question_id INT UNSIGNED NOT NULL,
  deadline BIGINT UNSIGNED NOT NULL,
+ next_at BIGINT UNSIGNED DEFAULT NULL,
  status ENUM('open','closed','published','interrupted') NOT NULL DEFAULT 'open',
  points JSON DEFAULT NULL,
  UNIQUE (game_id, question_id),

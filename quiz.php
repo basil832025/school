@@ -41,7 +41,7 @@ if ($code && $account) {
 }
 pageStart('Вікторини', 'Вікторини', empty($_SESSION['telegram_mini_app']));
 ?>
-<link rel="stylesheet" href="assets/quiz.css">
+<link rel="stylesheet" href="assets/quiz.css?v=<?= e(filemtime(__DIR__ . '/assets/quiz.css')) ?>">
 <main class="quiz-shell">
     <h1><?= e($game['title'] ?? 'Командна вікторина') ?></h1>
     <?php if ($error): ?><p class="quiz-error" role="alert"><?= e($error) ?></p><?php endif ?>

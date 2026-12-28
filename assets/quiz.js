@@ -10,12 +10,15 @@ const screen = root.querySelector('#quiz-screen');
 const controls = root.querySelector('#quiz-controls');
 const report = root.querySelector('#quiz-report');
 const clock = root.querySelector('#quiz-clock');
+const countdown = root.querySelector('#quiz-countdown');
+const countdownNumber = countdown.querySelector('strong');
 
 let busy = false;
 let finished = false;
 let revision = 0;
 let latestRefresh = 0;
 let deadline = null;
+let nextDeadline = null;
 const rendered = new WeakMap();
 
 function element(tag, text, className) {
@@ -436,7 +439,8 @@ function finalScreen(state) {
 function drawState(state, started) {
     const { round, status, scores, member } = state;
     deadline = round?.status === 'open' ? started + round.remaining : null;
-    const visibleRound = round ? { ...round, remaining: undefined } : null;
+    nextDeadline = round?.nextRemaining != null ? started + round.nextRemaining : null;
+    const visibleRound = round ? { ...round, remaining: undefined, nextRemaining: undefined } : null;
     render(scoreboard, scores, () => Object.entries(scores).map(([team, points]) => {
         const card = element('div', undefined, 'quiz-score-team');
         colorTeam(card, team);
@@ -468,6 +472,12 @@ const roster = element('div');
 controls.append(controlActions, roster);
 
 function tick() {
+    const next = nextDeadline === null ? null : Math.ceil((nextDeadline - performance.now()) / 1000);
+    countdown.hidden = next === null || next > 5 || next <= 0;
+    if (!countdown.hidden && countdownNumber.textContent !== String(next)) {
+        countdownNumber.textContent = String(next);
+        countdown.dataset.second = String(next);
+    }
     clock.hidden = deadline === null;
     if (deadline !== null) {
         const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));

@@ -5,6 +5,9 @@
     <p id="quiz-error" class="quiz-error" role="alert" hidden></p>
     <section id="quiz-score" class="quiz-score" aria-label="Загальний рахунок"></section>
     <p id="quiz-clock" class="quiz-clock" role="timer" hidden></p>
+    <div id="quiz-countdown" class="quiz-countdown" role="timer" hidden>
+        <span>До наступного запитання</span><strong></strong>
+    </div>
     <div id="quiz-screen"><p>Завантаження вікторини…</p></div>
     <div id="quiz-controls"></div>
     <div id="quiz-report"></div>
