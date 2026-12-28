@@ -167,8 +167,15 @@ function answerForm(round) {
 }
 
 function roundResult(round) {
-    const nodes = [element('h3', 'Правильна відповідь'),
-        element('p', round.correct.map(index => round.options[index - 1]).join(' · '), 'quiz-text')];
+    const nodes = [];
+    if (round.ownAnswer) {
+        const answer = round.ownAnswer.map(index => round.options[index - 1]).join(' · ');
+        nodes.push(element('p', 'Ваша відповідь — ' + (answer || 'Без відповіді'), 'quiz-text'));
+    }
+    if (round.correct) {
+        nodes.push(element('h3', 'Правильна відповідь'),
+            element('p', round.correct.map(index => round.options[index - 1]).join(' · '), 'quiz-text'));
+    }
     if (round.explanation) nodes.push(element('p', round.explanation, 'quiz-text'));
     if (round.explanationImage) nodes.push(image(round.explanationImage, 'Зображення до пояснення'));
     const points = round.points !== null;
@@ -181,17 +188,25 @@ function roundResult(round) {
 }
 
 function livePlayers(round) {
-    return table(['Учень', 'Команда', 'Відповідь', 'Статус'], round.players.map(player => [
-        player.name, teamName(player.team),
-        player.answer ? player.answer.map(index => round.options[index - 1]).join(' · ') : '—',
-        player.answer ? (Number(player.correct) === 1 ? 'Правильно' : 'Неправильно')
-            : (round.status === 'open' ? 'Очікуємо відповідь' : 'Без відповіді'),
-    ]), 'Відповіді учасників');
+    const headers = ['Учень', 'Команда', 'Відповідь', 'Статус'];
+    if (round.questions) headers.splice(2, 0, 'Запитання', 'Правильна відповідь');
+    const rows = round.players.map(player => {
+        const question = round.questions ? round.questions[player.question_id] : round;
+        const labels = indices => indices.map(index => question.options[index - 1]).join(' · ');
+        const row = [player.name, teamName(player.team)];
+        if (round.questions) row.push(question.prompt, labels(question.correct));
+        row.push(player.answer ? labels(player.answer) : '—',
+            player.answer ? (Number(player.correct) === 1 ? 'Правильно' : 'Неправильно')
+                : (round.status === 'open' ? 'Очікуємо відповідь' : 'Без відповіді'));
+        return row;
+    });
+    return table(headers, rows, 'Відповіді учасників');
 }
 
 function drawRound(round) {
     const panel = element('section', undefined, 'quiz-panel');
-    panel.append(element('h2', 'Тур ' + round.number), element('p', round.prompt, 'quiz-question quiz-text'));
+    panel.append(element('h2', 'Тур ' + round.number));
+    if (round.prompt) panel.append(element('p', round.prompt, 'quiz-question quiz-text'));
     if (round.image) panel.append(image(round.image, 'Зображення до запитання'));
     if (round.team) panel.append(element('p', 'Ваша команда в цьому турі — ' + teamName(round.team)));
     if (staff) {
@@ -288,7 +303,10 @@ function drawStaffControls(state) {
         actionPanel.append(actionButton('Показати правильну відповідь', 'publish', { round_id: round.id }));
     }
     if (!round || round.status === 'published') {
-        if (state.questions.length) {
+        if (state.randomQuestions && state.remainingQuestions > 0) {
+            actionPanel.append(element('p', 'Випадковий порядок для кожного учня · Залишилося турів: ' + state.remainingQuestions),
+                actionButton(lobby ? 'Почати перший тур' : 'Наступний тур', 'next', { round_id: round?.id || 0 }));
+        } else if (state.questions.length) {
             const question = picker(state.questions.map(item => [item.id, item.prompt]), '', 'Запитання для наступного туру');
             const launch = button(lobby ? 'Почати перший тур' : 'Наступний тур',
                 () => act('next', null, { round_id: round?.id || 0, question_id: question.value }));
@@ -380,7 +398,7 @@ function drawReport(state) {
     section.append(element('h2', 'Статистика учнів'), statistics);
     for (const played of state.history || []) {
         const details = element('details');
-        details.append(element('summary', 'Тур ' + played.number + ' · ' + played.prompt
+        details.append(element('summary', 'Тур ' + played.number + ' · ' + (played.prompt || 'Індивідуальні запитання')
             + (played.status === 'interrupted' ? ' (перервано)' : '')), ...roundResult(played), livePlayers(played));
         section.append(details);
     }

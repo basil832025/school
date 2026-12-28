@@ -125,7 +125,8 @@ function quizSettings(): array
         throw new DomainException('Введіть назву вікторини довжиною до 150 символів.');
     }
     return [$subject, trim($title), quizInt('teams', 2, 20), quizChoice('distribution', ['random','balanced','manual']),
-        quizInt('seconds', 1, 3600), quizChoice('tie_rule', ['leaders','single']), quizInt('show_player_team', 0, 1)];
+        quizInt('seconds', 1, 3600), quizChoice('tie_rule', ['leaders','single']), quizInt('show_player_team', 0, 1),
+        isset($_POST['random_questions']) ? quizInt('random_questions', 0, 1) : 0];
 }
 
 function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths): int
@@ -133,8 +134,8 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
     return quizTransaction(function () use ($action, $teacherId, &$uploadedPaths) {
         if ($action === 'create') {
             $classes = selectedClasses();
-            query('INSERT INTO quizzes (teacher_id,class_id,subject_id,title,team_count,distribution,seconds,tie_rule,show_player_team)
-                VALUES (?,?,?,?,?,?,?,?,?)', [$teacherId, $classes[0], ...quizSettings()]);
+            query('INSERT INTO quizzes (teacher_id,class_id,subject_id,title,team_count,distribution,seconds,tie_rule,show_player_team,random_questions)
+                VALUES (?,?,?,?,?,?,?,?,?,?)', [$teacherId, $classes[0], ...quizSettings()]);
             $id = (int) db()->lastInsertId();
             quizSaveClasses($id, $classes);
             return $id;
@@ -174,7 +175,7 @@ function quizDraftAction(string $action, int $teacherId, array &$uploadedPaths):
             if ($lastGame && $lastGame !== 'finished') {
                 throw new DomainException('Завершіть поточну гру, щоб змінити налаштування наступної кімнати.');
             }
-            query('UPDATE quizzes SET subject_id=?,title=?,team_count=?,distribution=?,seconds=?,tie_rule=?,show_player_team=? WHERE id=?',
+            query('UPDATE quizzes SET subject_id=?,title=?,team_count=?,distribution=?,seconds=?,tie_rule=?,show_player_team=?,random_questions=? WHERE id=?',
                 [...quizSettings(), $id]);
             return $id;
         }
@@ -377,6 +378,7 @@ function quizGame(string $code, bool $staff, int $account, bool $lock = false): 
 {
     $game = query('SELECT g.*, q.title,q.teacher_id,q.subject_id,q.distribution,q.seconds,q.tie_rule,
         COALESCE(g.show_player_team_override,q.show_player_team) AS show_player_team,
+        IF(g.status=\'lobby\',q.random_questions,g.question_order IS NOT NULL) AS random_questions,
         (SELECT COUNT(*) FROM quiz_teams t WHERE t.game_id=g.id) AS team_count
         FROM quiz_games g JOIN quizzes q ON q.id=g.quiz_id WHERE g.code=?' . ($lock ? ' FOR UPDATE' : ''), [$code])->fetch();
     if (!$game || ($staff && (int) $game['teacher_id'] !== $account)) {
@@ -397,7 +399,7 @@ function quizRound(int $game): ?array
 
 function quizRoundPlayers(int $round): array
 {
-    return query('SELECT student_id,name,team,answer,correct FROM quiz_round_players WHERE round_id=? ORDER BY team,name,student_id',
+    return query('SELECT student_id,name,team,answer,correct,question_id FROM quiz_round_players WHERE round_id=? ORDER BY team,name,student_id',
         [$round])->fetchAll();
 }
 
@@ -554,7 +556,12 @@ function quizStudentAction(array $game, ?array $round, array $student, string $a
         || $round['status'] !== 'open' || quizClock() >= $round['deadline']) {
         throw new DomainException('Приймання відповідей у цьому турі закрито.');
     }
-    $question = query('SELECT options,correct FROM quiz_questions WHERE id=?', [$round['question_id']])->fetch();
+    $question = query('SELECT q.options,q.correct FROM quiz_round_players rp JOIN quiz_questions q
+        ON q.id=COALESCE(rp.question_id,?) WHERE rp.round_id=? AND rp.student_id=?',
+        [$round['question_id'], $round['id'], $studentId])->fetch();
+    if (!$question) {
+        throw new DomainException('Запитання недоступне.');
+    }
     $submitted = $_POST['answer'] ?? [];
     if (!is_array($submitted) || !$submitted || count($submitted) > 12) {
         throw new DomainException('Оберіть відповідь.');
@@ -626,6 +633,10 @@ function quizTeacherAction(array $game, ?array $round, string $action): void
                 || in_array(0, array_map('intval', array_column($players, 'ready')), true))) {
                 throw new DomainException('Заповніть усі команди. Перед першим туром усі учні мають підтвердити готовність.');
             }
+            if ($game['random_questions']) {
+                quizStartRandomRound($game, $players);
+                return;
+            }
             $question = quizInt('question_id', 1, PHP_INT_MAX);
             if (!query('SELECT q.id FROM quiz_questions q WHERE q.quiz_id=? AND q.id=? AND NOT EXISTS
                 (SELECT 1 FROM quiz_rounds r WHERE r.game_id=? AND r.question_id=q.id)', [$game['quiz_id'], $question, $id])->fetchColumn()) {
@@ -652,4 +663,31 @@ function quizTeacherAction(array $game, ?array $round, string $action): void
             break;
     }
     throw new DomainException('Ця дія зараз недоступна. Оновіть стан гри.');
+}
+
+function quizStartRandomRound(array $game, array $players): void
+{
+    $id = (int) $game['id'];
+    $order = $game['question_order'] ? quizJson($game['question_order']) : [];
+    if (!$order) {
+        $order = query('SELECT id FROM quiz_questions WHERE quiz_id=? ORDER BY id', [$game['quiz_id']])->fetchAll(PDO::FETCH_COLUMN);
+        shuffle($order);
+    }
+    $used = query('SELECT question_id FROM quiz_rounds WHERE game_id=?', [$id])->fetchAll(PDO::FETCH_COLUMN);
+    $available = array_diff($order, $used);
+    if (!$available) {
+        throw new DomainException('Усі запитання використано.');
+    }
+    $turn = array_rand($available);
+    query("UPDATE quiz_games SET status='playing',question_order=? WHERE id=?", [json_encode($order, JSON_THROW_ON_ERROR), $id]);
+    query('INSERT INTO quiz_rounds (game_id,question_id,deadline) VALUES (?,?,?)',
+        [$id, $order[$turn], quizClock() + (int) $game['seconds'] * 1000]);
+    $roundId = (int) db()->lastInsertId();
+    // The roster order is fixed after registration. Rotating the shuffled list gives each
+    // player every question once, with the fewest possible repeats within a turn.
+    foreach ($players as $index => $player) {
+        $question = $order[($turn + $index) % count($order)];
+        query('INSERT INTO quiz_round_players (round_id,student_id,name,team,question_id) VALUES (?,?,?,?,?)',
+            [$roundId, $player['student_id'], $player['name'], $player['team'], $question]);
+    }
 }

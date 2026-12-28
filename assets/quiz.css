@@ -45,3 +45,4 @@
 .quiz-table caption { text-align: left; padding-block: .4rem; font-weight: 700; }
 .quiz-table th, .quiz-table td { text-align: left; padding: .55rem; border-bottom: 1px solid #dce4ed; }
 .quiz-table td { overflow-wrap: anywhere; }
+.quiz-table:has(th:nth-child(6)) td:nth-child(3) { min-width: 12rem; }

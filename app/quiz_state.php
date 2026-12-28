@@ -43,14 +43,19 @@ function quizState(string $code, bool $staff, int $account): array
             }
         }
         if ($staff) {
+            $state['randomQuestions'] = (bool) $game['random_questions'];
             if ($game['status'] === 'lobby') {
                 $state['showPlayerTeam'] = (bool) $game['show_player_team'];
             }
             $state['distribution'] = $game['distribution'];
             $state['players'] = quizPlayers($id);
-            $state['questions'] = $game['status'] === 'finished' ? [] : query('SELECT id,prompt FROM quiz_questions
+            $state['questions'] = $game['status'] === 'finished' || $state['randomQuestions'] ? [] : query('SELECT id,prompt FROM quiz_questions
                 WHERE quiz_id=? AND id NOT IN (SELECT question_id FROM quiz_rounds WHERE game_id=?) ORDER BY id',
                 [$game['quiz_id'], $id])->fetchAll();
+            if ($state['randomQuestions'] && $game['status'] !== 'finished') {
+                $state['remainingQuestions'] = (int) query('SELECT COUNT(*) FROM quiz_questions WHERE quiz_id=?',
+                    [$game['quiz_id']])->fetchColumn() - count($rounds);
+            }
             $state['stats'] = query("SELECT p.student_id,p.name,
                 COUNT(CASE WHEN rp.correct=1 THEN 1 END) AS correct,
                 COUNT(CASE WHEN rp.correct=0 THEN 1 END) AS incorrect,
@@ -76,26 +81,42 @@ function quizState(string $code, bool $staff, int $account): array
 
 function quizRoundState(array $game, array $round, bool $staff, int $account, int $now): array
 {
-    $question = query('SELECT * FROM quiz_questions WHERE id=?', [$round['question_id']])->fetch();
     $players = $staff || $round['status'] === 'published' ? quizRoundPlayers((int) $round['id']) : [];
-    $own = $staff ? null : query('SELECT team, answer IS NOT NULL AS answered FROM quiz_round_players
+    $own = $staff ? null : query('SELECT team,answer,question_id FROM quiz_round_players
         WHERE round_id=? AND student_id=?', [$round['id'], $account])->fetch();
-    $correct = quizJson($question['correct']);
-    $result = [
-        'remaining' => max(0, (int) $round['deadline'] - $now),
-        'prompt' => $question['prompt'], 'image' => $question['image_url'], 'options' => quizJson($question['options']),
-        'multiple' => count($correct) > 1, 'answered' => (bool) ($own['answered'] ?? false),
-    ];
+    $individual = $staff && $game['random_questions'];
+    $result = ['remaining' => max(0, (int) $round['deadline'] - $now), 'answered' => isset($own['answer'])];
+    if (!$individual) {
+        $question = query('SELECT * FROM quiz_questions WHERE id=?', [$own['question_id'] ?? $round['question_id']])->fetch();
+        $correct = quizJson($question['correct']);
+        $result += ['prompt' => $question['prompt'], 'image' => $question['image_url'],
+            'options' => quizJson($question['options']), 'multiple' => count($correct) > 1];
+    }
     if ($game['show_player_team'] || $game['status'] === 'finished') {
         $result['team'] = $own['team'] ?? null;
     }
     if ($staff || $round['status'] === 'published') {
-        $result += ['correct' => $correct, 'explanation' => $question['explanation'],
-            'explanationImage' => $question['explanation_image_url'],
-            'counts' => quizCounts((int) $game['team_count'], $players),
+        if (!$individual) {
+            $result += ['correct' => $correct, 'explanation' => $question['explanation'],
+                'explanationImage' => $question['explanation_image_url']];
+            if (!$staff && $game['random_questions']) {
+                $result['ownAnswer'] = isset($own['answer']) ? quizJson($own['answer']) : [];
+            }
+        }
+        $result += ['counts' => quizCounts((int) $game['team_count'], $players),
             'points' => $round['points'] ? quizJson($round['points']) : null];
     }
     if ($staff) {
+        if ($individual) {
+            $questions = query('SELECT id,prompt,options,correct FROM quiz_questions WHERE id IN
+                (SELECT question_id FROM quiz_round_players WHERE round_id=?)', [$round['id']])->fetchAll();
+            $result['questions'] = array_column($questions, null, 'id');
+            foreach ($result['questions'] as &$item) {
+                $item['options'] = quizJson($item['options']);
+                $item['correct'] = quizJson($item['correct']);
+            }
+            unset($item);
+        }
         foreach ($players as &$player) {
             $player['answer'] = $player['answer'] === null ? null : quizJson($player['answer']);
         }

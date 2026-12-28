@@ -104,6 +104,10 @@ function quizSettingsFields(array $subjects, array $values): void
     </select></label>
     <label>Кількість команд<input name="teams" type="number" min="2" max="20" required value="<?= e($values['teams'] ?? 2) ?>"></label>
     <label>Час на відповідь, секунд<input name="seconds" type="number" min="1" max="3600" required value="<?= e($values['seconds'] ?? 30) ?>"></label>
+    <label>Порядок запитань<select name="random_questions">
+        <option value="0">Одне запитання для всіх</option>
+        <option value="1" <?= e($values['random_questions'] ?? 0) === '1' ? 'selected' : '' ?>>Випадковий для кожного учня</option>
+    </select></label>
     <label>Команда учня<select name="show_player_team">
         <option value="1">Показувати під час гри</option>
         <option value="0" <?= e($values['show_player_team'] ?? 1) === '0' ? 'selected' : '' ?>>Приховувати до завершення гри</option>
