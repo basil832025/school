@@ -14,6 +14,7 @@ $owner = (int) $teacher['id'];
 $id = max(0, (int) ($_GET['id'] ?? 0));
 $new = !$id && isset($_GET['new']);
 $error = '';
+$imported = false;
 $quest = null;
 $classes = $assigned = $list = $progress = [];
 $scenes = [['text' => '', 'choices' => []]];
@@ -40,14 +41,20 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         questCheckCsrf();
         $action = $_POST['action'] ?? '';
-        if ((!$new && !$quest) || !in_array($action, ['save', 'publish'], true) || !empty($quest['published'])) {
+        if ((!$new && !$quest) || !in_array($action, ['save', 'publish', 'import'], true) || !empty($quest['published'])) {
             throw new DomainException('Чернетка недоступна.');
         }
         $title = $_POST['title'] ?? '';
         $assigned = is_array($_POST['classes'] ?? null) ? $_POST['classes'] : [];
         $scenes = questScenes($_POST['scenes'] ?? [], false);
-        $id = questSave($id, $owner, $action === 'publish');
-        redirect('teacher-quests.php?id=' . $id);
+        if ($action === 'import') {
+            require_once __DIR__ . '/app/quest_import.php';
+            [$title, $scenes] = questImportXml(uploadedQuestionXml('quest'));
+            $imported = true;
+        } else {
+            $id = questSave($id, $owner, $action === 'publish');
+            redirect('teacher-quests.php?id=' . $id);
+        }
     }
 } catch (DomainException $problem) {
     $error = $problem->getMessage();
@@ -120,7 +127,14 @@ pageStart('Квести', 'Кабінет учителя', true, 'quests');
         </details>
     <?php else: ?>
         <?php if ($new && !isset($_GET['example'])): ?><p><a href="?new=1&amp;example=1">Заповнити приклад «Несподіваний виграш»</a></p><?php endif ?>
-        <form method="post" class="panel"><?= csrf() ?>
+        <form method="post" enctype="multipart/form-data" class="panel"><?= csrf() ?>
+            <button type="submit" name="action" value="save" hidden>Зберегти чернетку</button>
+            <fieldset><legend>Швидкий імпорт з XML</legend>
+                <p><a href="assets/quest-template.xml" download>Завантажити приклад «Хто зламав шкільне радіо?»</a></p>
+                <label>XML-файл до 1 МБ<input type="file" name="questions_xml" accept=".xml,text/xml,application/xml"></label>
+                <button type="submit" name="action" value="import" formnovalidate class="secondary">Заповнити форму з XML</button>
+                <?php if ($imported): ?><p role="status">Імпортовано сцен: <?= count($scenes) ?>. Виберіть класи та збережіть або відкрийте квест.</p><?php endif ?>
+            </fieldset>
             <label>Назва<input name="title" required maxlength="150" value="<?= e($title) ?>"></label>
             <fieldset><legend>Класи</legend><div class="class-choices">
                 <?php foreach ($classes as $class): ?>
