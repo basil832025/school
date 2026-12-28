@@ -210,7 +210,19 @@ function roundResult(round) {
     const nodes = [];
     if (round.ownAnswer) {
         const answer = round.ownAnswer.map(index => round.options[index - 1]).join(round.kind === 'order' ? ' → ' : ' · ');
-        nodes.push(element('p', 'Ваша відповідь — ' + (answer || 'Без відповіді'), 'quiz-text'));
+        const [style, emoji, title] = round.ownCorrect === null
+            ? ['missed', '⏳', 'Без відповіді']
+            : round.ownCorrect ? ['right', '🥳', 'Правильно! Чудова робота!']
+                : ['wrong', '😔', 'Цього разу помилка. Спробуй далі!'];
+        const feedback = element('div', undefined, 'quiz-feedback quiz-feedback-' + style);
+        feedback.setAttribute('role', 'status');
+        const face = element('span', emoji, 'quiz-feedback-face');
+        face.setAttribute('aria-hidden', 'true');
+        const message = element('div');
+        message.append(element('strong', title));
+        if (answer) message.append(element('p', 'Твоя відповідь — ' + answer, 'quiz-text'));
+        feedback.append(face, message);
+        nodes.push(feedback);
     }
     if (round.correct) {
         nodes.push(element('h3', 'Правильна відповідь'),

@@ -107,7 +107,7 @@ function quizReadState(string $code, bool $staff, int $account, bool $checkAdvan
 function quizRoundState(array $game, array $round, bool $staff, int $account, int $now): array
 {
     $players = $staff || $round['status'] === 'published' ? quizRoundPlayers((int) $round['id']) : [];
-    $own = $staff ? null : query('SELECT team,answer,question_id FROM quiz_round_players
+    $own = $staff ? null : query('SELECT team,answer,correct,question_id FROM quiz_round_players
         WHERE round_id=? AND student_id=?', [$round['id'], $account])->fetch();
     $individual = $staff && $game['random_questions'];
     $result = ['remaining' => max(0, (int) $round['deadline'] - $now), 'answered' => isset($own['answer'])];
@@ -124,8 +124,9 @@ function quizRoundState(array $game, array $round, bool $staff, int $account, in
         if (!$individual) {
             $result += ['correct' => $correct, 'explanation' => $question['explanation'],
                 'explanationImage' => $question['explanation_image_url']];
-            if (!$staff && $game['random_questions']) {
+            if (!$staff) {
                 $result['ownAnswer'] = isset($own['answer']) ? quizJson($own['answer']) : [];
+                $result['ownCorrect'] = isset($own['answer']) ? (bool) $own['correct'] : null;
             }
         }
         $result += ['counts' => quizCounts((int) $game['team_count'], $players),
